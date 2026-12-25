@@ -40,7 +40,11 @@ async function publish() {
   const { results, ...summary } = schema.parse(JSON.parse(readFileSync(file, 'utf8')))
   if (summary.total !== results.length || results.filter((r) => r.pass).length !== summary.passed)
     throw new Error()
-  const db = new Client()
+  const db = new Client({
+    ssl: process.env.PGSSLROOTCERT
+      ? { ca: readFileSync(process.env.PGSSLROOTCERT, 'utf8'), rejectUnauthorized: true }
+      : undefined,
+  })
   await db.connect()
   try {
     const run = summary.mode + '-' + rev.slice(0, 9) + '-' + Date.now()
@@ -59,7 +63,11 @@ async function publish() {
     await db.end()
   }
 }
-publish().catch(() => {
+publish().catch((err) => {
+  console.error(
+    err?.code ?? err?.name,
+    err instanceof z.ZodError ? err.issues[0]?.path.join('.') : '',
+  )
   console.error('Report import failed. Check database, revision and report shape.')
   process.exitCode = 1
 })

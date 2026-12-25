@@ -1,4 +1,4 @@
-import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/domain'
+import type { Action, ActionKind, Address, Phase } from '../../shared/domain'
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
 import { allowedDate, normalize, readTime, businessDate } from './time'
 import { askDay, askField, askSlot, completed, review, say, transfer, type CaseInfo } from './copy'

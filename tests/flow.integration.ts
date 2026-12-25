@@ -1,0 +1,282 @@
+import { Client } from 'pg'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { randomBytes } from 'node:crypto'
+import { Database, sql } from '../server/db/client'
+import { ingest, registerDemo, startEvaluation, type Connection } from '../server/db/intake'
+import { load } from '../server/db/case'
+import { commandInput, changePolicy, invite, operate, redeem } from '../server/db/ops'
+import { detail, list, listQuery, profile, snapshot, type Desk } from '../server/db/views'
+import { silence, tick } from '../server/scheduler'
+import { turn } from '../server/service'
+import { Vault } from '../server/privacy'
+import { reserve } from '../server/tms/limit'
+import { defaultPolicy } from '../server/agent/policy'
+import { availableDates } from '../server/agent/time'
+import { failed, transport } from './fixtures'
+
+if (
+  process.env.RESCUE_LOCAL_DB !== '1' ||
+  !process.env.PGHOST?.startsWith('/tmp/rescueos-pg.') ||
+  process.env.PGUSER !== 'rescue_runtime'
+) {
+  throw new Error('Run using npm run test:db in a disposable local cluster')
+}
+const key = randomBytes(32).toString('hex')
+const secret = () => crypto.randomUUID()
+const database = new Client()
+const competitor = new Client()
+const ctx: Connection = {
+  db: new Database(database),
+  vault: new Vault(key),
+  env: {
+    ENCRYPTION_KEY: key,
+    ADMIN_KEY: secret(),
+    DEMO_TMS_KEY: secret(),
+    DB: { connectionString: '' },
+    EVAL_ENABLED: 'true',
+    MCP: { fetch: async () => new Response(null, { status: 503 }) },
+  },
+}
+const other = { ...ctx, db: new Database(competitor) }
+let tenant: string
+let guest: Desk, operator: Desk, admin: Desk
+let tms: ReturnType<typeof transport>
+const testCase = async (awb: string, phone?: string) => {
+  const records = await ingest(ctx, tenant, [failed(awb, phone)], new Map())
+  return records[0]!.id
+}
+const info = (id: string) => detail(ctx, admin, id)
+const date = availableDates(Date.now()).at(-1)!
+beforeAll(async () => {
+  await database.connect()
+  await competitor.connect()
+  tenant = await registerDemo(ctx)
+  guest = { kind: 'demo', tenant, viewer: secret(), admin: false }
+  operator = { ...guest, viewer: secret() }
+  admin = { ...guest, viewer: secret(), admin: true }
+})
+beforeEach(() => {
+  tms = transport()
+  vi.stubGlobal('fetch', tms.send)
+})
+afterEach(() => vi.unstubAllGlobals())
+afterAll(async () => {
+  await Promise.all([database.end(), competitor.end()])
+})
+
+it('deduplicates concurrent intake, encrypts the state and opens exactly one chat', async () => {
+  const event = failed('X-DUP')
+  const both = await Promise.all([ctx, other].map((c) => ingest(c, tenant, [event], new Map())))
+  expect(both.flat()).toHaveLength(1)
+  const id = both.flat()[0]!.id
+  const row = await load(ctx, id, guest)
+  expect(row.state).not.toContain('turns')
+  expect((await info(id)).messages).toHaveLength(1)
+  expect((await info(id)).timeline.map((i) => i.label)).toEqual([
+    'Delivery failed',
+    'Report received',
+    'Chat opened',
+  ])
+})
+it('limits all replicas to one rolling budget and respects a shared pause', async () => {
+  const bucket = secret()
+  let results: number[] = []
+  for (let i = 0; i < 16; i++) {
+    const both = await Promise.all([ctx, other].map((c) => reserve(c.db, bucket, 30)))
+    results = results.concat(both)
+  }
+  expect(results.filter((ms) => ms === 0)).toHaveLength(30)
+  expect(results[30]).toBeGreaterThan(50000)
+  const second = secret()
+  expect(await reserve(ctx.db, second, 30, 3500)).toBeGreaterThan(3000)
+  expect(await reserve(other.db, second, 30)).toBeGreaterThan(2500)
+  expect(await reserve(other.db, secret(), 30)).toBe(0)
+})
+it('encrypts evaluator credentials and cannot read another tenant even with the same AWB', async () => {
+  const awb = 'X-TENANT'
+  tms.events.set(awb, failed(awb))
+  const key1 = secret(),
+    key2 = secret()
+  const first = await startEvaluation(ctx, key1, awb)
+  const second = await startEvaluation(ctx, key2, awb)
+  expect(second.conversation_id).not.toBe(first.conversation_id)
+  expect((await startEvaluation(ctx, key1, awb)).conversation_id).toBe(first.conversation_id)
+  const a = await load(ctx, first.conversation_id, { kind: 'eval' })
+  expect(a.credential).toBeTruthy()
+  expect(a.credential).not.toContain(key1)
+  await expect(load(ctx, first.conversation_id, admin)).rejects.toThrow('NOT_FOUND')
+  await expect(startEvaluation(ctx, ctx.env.DEMO_TMS_KEY, awb)).rejects.toThrow('NOT_EVALUATION')
+  await ctx.db.rows(
+    sql`update rescue.tenants set expires_at=now()-interval '1 hour' where id=${a.tenant}`,
+  )
+  await expect(load(ctx, first.conversation_id, { kind: 'eval' })).rejects.toThrow('NOT_FOUND')
+})
+it('uses single-use invitations, private guest access, approvals and immutable evidence', async () => {
+  const id = await testCase('X-PRIVATE')
+  const link = await invite(ctx, guest, id)
+  await redeem(ctx, id, link.token)
+  await expect(redeem(ctx, id, link.token)).rejects.toThrow('LINK_EXPIRED')
+  await expect(detail(ctx, operator, id)).rejects.toThrow('NOT_FOUND')
+  await expect(invite(ctx, operator, id)).rejects.toThrow('NOT_FOUND')
+  const nonce = secret()
+  const msg = date + ' morning'
+  await turn(ctx, id, guest, msg, nonce)
+  await turn(ctx, id, guest, msg, nonce)
+  expect((await info(id)).messages.filter((m) => m.sender === 'customer')).toHaveLength(1)
+  await turn(ctx, id, guest, 'instead make it evening')
+  expect(tms.writes.size).toBe(0)
+  await turn(ctx, id, guest, 'yes')
+  const proof = await info(id)
+  expect(proof.receipts).toHaveLength(1)
+  expect(proof.receipts[0]).toMatchObject({ status: 'verified', event: 'REATTEMPT_SCHEDULED' })
+  expect(proof.receipts[0]!.summary).toContain('evening')
+  expect(proof.messages.find((m) => m.id === proof.receipts[0]?.approval)?.text).toBe('yes')
+  await expect(
+    ctx.db.rows(sql`update rescue.actions set payload='x' where conversation=${id}`),
+  ).rejects.toMatchObject({ code: '42501' })
+  await expect(
+    ctx.db.rows(sql`delete from rescue.timeline_events where conversation=${id}`),
+  ).rejects.toMatchObject({ code: '42501' })
+  expect((await snapshot(ctx, guest, { brand: '', days: 0 })).positive).toBe(1)
+  expect((await list(ctx, operator, listQuery.parse({ search: 'X-PRIVATE' }))).items).toHaveLength(
+    0,
+  )
+})
+
+function gate() {
+  let unblock!: () => void
+  let arrive!: () => void
+  const entered = new Promise<void>((resolve) => {
+    arrive = resolve
+  })
+  const wait = new Promise<void>((resolve) => {
+    unblock = resolve
+  })
+  return {
+    entered,
+    unblock,
+    hold: async () => {
+      arrive()
+      await wait
+    },
+  }
+}
+it('invalidates a delayed inference completion on takeover and refuses an operator promise', async () => {
+  const id = await testCase('X-TAKE')
+  const g = gate()
+  const env = {
+    ...ctx.env,
+    MCP: {
+      fetch: async () => {
+        await g.hold()
+        return new Response(null, { status: 503 })
+      },
+    },
+  }
+  const work = turn({ ...ctx, env }, id, guest, 'please deliver tomorrow evening')
+  await g.entered
+  await operate(other, guest, id, { action: 'take' })
+  g.unblock()
+  expect((await work).messages).toHaveLength(0)
+  expect((await info(id)).messages).toHaveLength(2)
+  await expect(
+    operate(
+      ctx,
+      guest,
+      id,
+      commandInput.parse({ action: 'reply', nonce: secret(), text: 'I promise a refund' }),
+    ),
+  ).rejects.toThrow('UNSAFE_REPLY')
+  expect((await turn(ctx, id, guest, 'hello')).messages).toHaveLength(0)
+  await operate(ctx, guest, id, { action: 'release' })
+  expect((await info(id)).item.phase).toBe('active')
+})
+it('withdraws contact during model work and suppresses reminders across that contact', async () => {
+  const phone = '00000' + '00001'
+  const id = await testCase('X-STOP', phone)
+  const sibling = await testCase('X-OTHER', phone)
+  const g = gate()
+  const env = {
+    ...ctx.env,
+    MCP: {
+      fetch: async () => {
+        await g.hold()
+        return new Response(null, { status: 503 })
+      },
+    },
+  }
+  const work = turn({ ...ctx, env }, id, guest, 'please deliver tomorrow evening')
+  await g.entered
+  expect((await turn(other, id, guest, 'STOP')).messages).toHaveLength(1)
+  g.unblock()
+  expect((await work).messages).toHaveLength(0)
+  const c = await info(id)
+  expect(c.item.phase).toBe('opted_out')
+  expect(c.receipts[0]?.event).toBe('CUSTOMER_OPTED_OUT')
+  expect((await info(sibling)).item.phase).toBe('opted_out')
+  expect((await turn(ctx, sibling, guest, 'Hello')).messages).toHaveLength(0)
+  const future = await testCase('X-FUTURE', phone)
+  expect((await info(future)).messages).toHaveLength(0)
+  await expect(operate(ctx, guest, id, { action: 'take' })).rejects.toThrow('CLOSED')
+  expect(tms.writes.size).toBe(1)
+})
+it('serializes two simultaneous STOPs during human control', async () => {
+  const id = await testCase('X-STOP2')
+  await operate(ctx, guest, id, { action: 'take' })
+  const res = await Promise.all([ctx, other].map((c) => turn(c, id, guest, 'STOP')))
+  expect(res.flatMap((r) => r.messages)).toHaveLength(1)
+  const c = await info(id)
+  expect(c.receipts).toHaveLength(1)
+  expect(c.item.phase).toBe('opted_out')
+  expect(c.item.owner).toBeNull()
+})
+it('keeps a receipt when a human takes over after dispatch and suppresses stale success', async () => {
+  const id = await testCase('X-SENT')
+  await turn(ctx, id, guest, date + ' morning')
+  const g = gate()
+  tms.after(g.hold)
+  const result = turn(ctx, id, guest, 'yes')
+  await g.entered
+  await operate(other, guest, id, { action: 'take' })
+  g.unblock()
+  expect((await result).messages).toHaveLength(0)
+  const detail = await info(id)
+  expect(detail.receipts[0]?.status).toBe('verified')
+  expect(detail.item.phase).toBe('human')
+  expect(detail.messages.at(-1)?.sender).toBe('customer')
+})
+it('sends just one reminder through competing schedulers and later hands off', async () => {
+  const id = await testCase('X-LATE')
+  await ctx.db.rows(
+    sql`update rescue.conversations set opened_at=now()-interval '40 minutes',due_at=now()-interval '1 minute' where id=${id}`,
+  )
+  const result = await Promise.all([silence(ctx), silence(other)])
+  expect(result[0]! + result[1]!).toBe(1)
+  const after = await info(id)
+  expect(after.messages).toHaveLength(2)
+  expect(after.reminder).toBeTruthy()
+  await ctx.db.rows(
+    sql`update rescue.conversations set opened_at=now()-interval '72 minutes',reminder_at=now()-interval '29 minutes',due_at=now()-interval '1 minute' where id=${id}`,
+  )
+  await silence(ctx)
+  expect((await info(id)).item.phase).toBe('human')
+  expect((await info(id)).messages).toHaveLength(2)
+})
+it('expires abandoned turns and blocks stale authorization after a brand edit', async () => {
+  const id = await testCase('X-CHANGE')
+  await turn(ctx, id, guest, date + ' evening')
+  const off = { ...defaultPolicy, allowed: [] }
+  await expect(changePolicy(ctx, guest, 'Wakefit', off)).rejects.toThrow('OWNER_ONLY')
+  await changePolicy(ctx, admin, 'Wakefit', off)
+  expect((await profile(ctx, guest)).policies.Wakefit?.allowed).toHaveLength(0)
+  await turn(ctx, id, guest, 'yes')
+  expect(tms.writes.size).toBe(0)
+  expect((await info(id)).item.phase).toBe('human')
+  await changePolicy(ctx, admin, 'Wakefit', defaultPolicy)
+  const stale = await testCase('X-STALE')
+  await ctx.db.rows(
+    sql`update rescue.conversations set processing=gen_random_uuid(),lease_until=now()-interval '2 minutes' where id=${stale}`,
+  )
+  await tick(ctx)
+  expect((await info(stale)).item.phase).toBe('human')
+})

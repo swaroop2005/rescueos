@@ -2,15 +2,43 @@ import { analyze } from './agent/mcp'
 import { decide, stopped } from './agent/engine'
 import { normalize } from './agent/time'
 import { isOptOut, identify, command } from './agent/understand'
-import { checking, transfer } from './agent/copy'
+import { transfer } from './agent/copy'
 import { claim, finish, recordOnly } from './db/conversations'
-import { KnownError, load, resolveKey, type Access } from './db/case'
+import { KnownError, load, resolveKey, type Access, type Loaded } from './db/case'
 import { runOperation } from './db/actions'
 import type { Connection } from './db/intake'
 import { client } from './tms/limit'
 import { sql } from './db/client'
 
 const messages = (text = '') => ({ messages: text ? [{ text }] : [] })
+
+// Withdraw consent even during inference or a human takeover. Lock this contact's
+// conversations in a consistent order, then commit the inbound turn, suppression
+// and durable opt-out action together. The TMS call happens after COMMIT.
+async function withdraw(
+  ctx: Connection,
+  current: Loaded,
+  access: Access,
+  text: string,
+  source?: string,
+) {
+  const { tenant, contact, id } = current
+  const accepted = await ctx.db.tx(async (db) => {
+    await db.rows(sql`select c.id from rescue.conversations c join rescue.shipments s using(tenant,awb)
+     where c.tenant=${tenant} and s.contact=${contact} order by c.id for update of c`)
+    const row = await load(ctx, id, access)
+    if (row.suppressed || row.phase === 'opted_out') return null
+    const lock = await claim(ctx, row, text, true, source)
+    if (!lock) return null
+    const d = stopped({ ...row.snapshot, lang: identify(text, row.lang) })
+    const result = await finish(ctx, row, lock, d)
+    if (!result?.op) throw new KnownError('RETRY_TURN', 409)
+    return { op: result.op, text: d.text }
+  })
+  if (!accepted) return messages()
+  await runOperation(ctx, id, access, accepted.op)
+  return messages(accepted.text)
+}
 
 export async function turn(
   ctx: Connection,
@@ -19,14 +47,14 @@ export async function turn(
   text: string,
   source?: string,
 ) {
-  const urgent = isOptOut(text)
   const row = await load(ctx, id, access)
   if (row.suppressed || row.phase === 'opted_out') return messages()
-  if (!urgent && row.leased) throw new KnownError('TURN_IN_PROGRESS', 409)
-  if (!urgent && row.phase === 'closed') return messages()
+  if (isOptOut(text)) return withdraw(ctx, row, access, text, source)
+  if (row.leased) throw new KnownError('TURN_IN_PROGRESS', 409)
+  if (row.phase === 'closed') return messages()
   // A repeated positive confirmation after a terminal state is a read, never a new booking.
-  if (!urgent && row.phase === 'resolved' && command(normalize(text)).yes) return messages()
-  const lock = await claim(ctx, row, text, urgent, source)
+  if (row.phase === 'resolved' && command(normalize(text)).yes) return messages()
+  const lock = await claim(ctx, row, text, false, source)
   if (!lock) {
     if (
       source &&
@@ -40,8 +68,7 @@ export async function turn(
   const tms = client(ctx.db, row.tenant, await resolveKey(ctx, row))
   const state = { ...row.snapshot, lang: identify(text, row.lang) }
   let d
-  if (urgent) d = stopped(state)
-  else if (row.owner || row.phase === 'human') {
+  if (row.owner || row.phase === 'human') {
     d = recordOnly(state, 'human', 'Routed to operator')
   } else if (
     row.phase === 'syncing' ||
@@ -60,5 +87,5 @@ export async function turn(
   if (!committed) return messages()
   if (!committed.op) return messages(d.text)
   const reply = await runOperation(ctx, id, access, committed.op)
-  return messages(urgent ? d.text : reply || checking(d.state.lang))
+  return messages(reply)
 }

@@ -14,7 +14,7 @@ type Job = { id: string; kind: Action['kind']; payload: string; lease_id: string
 
 async function guard(ctx: Connection, row: Loaded, job: Job, action: Action) {
   const current = await ctx.db.one<{ permitted: boolean }>(sql`
-   select (a.kind='opt-out' or (c.phase='syncing' and c.owner is null and
+   select (a.kind='opt-out' or (c.phase='syncing' and c.owner is null and c.processing is null and
     not exists(select from rescue.opt_outs where tenant=c.tenant and contact=s.contact)
     and (p.policy is null or (p.policy->'allowed') ? a.kind))) as permitted
    from rescue.actions a join rescue.conversations c on c.id=a.conversation and c.tenant=a.tenant

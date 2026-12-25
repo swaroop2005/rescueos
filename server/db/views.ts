@@ -11,7 +11,7 @@ import type {
   Receipt,
   Snapshot,
 } from '../../shared/console'
-import type { Action, Phase, Policy } from '../../shared/domain'
+import type { Action, Policy } from '../../shared/domain'
 import { availableDates } from '../agent/time'
 import { brands, policyFor } from '../agent/policy'
 import { z } from 'zod'

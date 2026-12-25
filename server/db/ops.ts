@@ -90,11 +90,12 @@ export async function operate(
   }[input.action]
   const result = await ctx.db.one(sql`
  with target as (
-   update rescue.conversations c set owner=${release || resolve ? null : a.viewer},private_to=coalesce(private_to,${a.admin ? null : a.viewer}),
+   update rescue.conversations c set owner=${release || resolve ? null : a.viewer},private_to=coalesce(private_to,${a.viewer}),
     phase=${resolve ? 'resolved' : release ? 'active' : 'human'},state=${state},version=version+1,
     resolved_at=case when ${resolve} then now() else null end,outcome=${resolve ? 'operator' : null},
     processing=null,lease_until=null,due_at=null,last_touch=now()
    where tenant=${a.tenant} and id=${id} and version=${row.version}
+    and (private_to is null or private_to=${a.viewer} or ${a.admin})
     and not exists(select from rescue.opt_outs where tenant=c.tenant and contact=${row.contact})
    returning tenant,id
  ), msg as (
@@ -116,7 +117,7 @@ export async function invite(ctx: Connection, a: Desk, id: string, resume = fals
   const resumeSilent = resume && row.phase === 'human' && !row.owner && !row.snapshot.turns
   const result = await ctx.db.one(sql`
  with owned as (
-  update rescue.conversations set private_to=coalesce(private_to,${a.admin ? null : a.viewer}),
+  update rescue.conversations set private_to=coalesce(private_to,${a.viewer}),
     phase=case when ${resumeSilent} then 'active' else phase end,
     last_touch=case when ${resumeSilent} then now() else last_touch end
   where tenant=${a.tenant} and id=${id} and version=${row.version}
