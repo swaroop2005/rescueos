@@ -283,3 +283,25 @@
  .outcome-grid{grid-template-columns:1fr 1fr}
 }
 .approved-copy{white-space:pre-line;line-height:1.55}
+
+.pending.manual{color:#854115;background:#fff6eb;border-color:#f8dfbf}
+.comparison{width:min(510px,calc(100vw - 26px))}
+.comparison .modal-head{position:sticky;top:0;z-index:1;background:#fff}
+.comparison .modal-content{font-size:12.75px;color:var(--slate);line-height:1.56}
+.comparison h3{color:var(--ink);font-weight:620;margin:16px 0 4px;font-size:13.5px}
+.comparison table{font-size:12.5px;width:100%;margin:17px 0 19px;text-align:right;font-variant-numeric:tabular-nums;border-collapse:collapse}
+.comparison th,.comparison td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right}
+.comparison th:first-child{text-align:left}
+.comparison th{font-weight:520}
+.comparison thead th{background:var(--faint);font-size:12px}
+.comparison tbody tr:first-child>*{background:#f0f9f7;color:var(--dark-teal);font-weight:640}
+.comparison a{display:inline-flex;align-items:center;gap:5px;color:var(--teal);font-weight:600;margin-top:15px}
+.comparison a:hover{text-decoration:underline}
+@media(max-width:460px){
+ .lab-controls .btn{padding-inline:10px;height:35px;font-size:12px}
+ .lab-controls .picker{min-width:0;font-size:12px}
+ .lab-controls .picker>svg{display:none}
+ .comparison th,.comparison td{padding-inline:5px}
+ .comparison .modal-head{padding-block:14px}
+}
+@media(max-width:360px){.lab-controls .btn svg{display:none}}

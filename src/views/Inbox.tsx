@@ -73,12 +73,14 @@ function Thread({
   data,
   back,
   showDetails,
+  pin,
   preview,
   refresh,
 }: {
   data: Conversation
   back: () => void
   showDetails: () => void
+  pin: () => void
   preview: PageProps['preview']
   refresh: () => void
 }) {
@@ -101,6 +103,9 @@ function Thread({
   }, [mine])
   async function act(which: string) {
     if (busy) return
+    // The first desktop result is implicitly selected. Pin it before a
+    // takeover removes it from the unassigned queue or the team reorders it.
+    pin()
     setPending(which)
     try {
       const url = '/desk/cases/' + x.id
@@ -259,6 +264,7 @@ function Thread({
               <textarea
                 rows={2}
                 ref={box}
+                onFocus={pin}
                 maxLength={800}
                 placeholder="Reply as an operator…"
                 aria-label="Operator reply"
@@ -430,7 +436,11 @@ export default function Inbox({ preview, start }: PageProps) {
                   <span>
                     {row.brand} · {row.awb.slice(-6)}
                   </span>
-                  <p className={cn(row.phase === 'human' && 'to-human')}>{hint(row)}</p>
+                  <p className={cn(row.phase === 'human' && 'to-human')}>
+                    {row.phase === 'human' && !row.owner
+                      ? reasons[row.reason] + ' · ' + (row.replied ? 'Replied' : 'No reply')
+                      : hint(row)}
+                  </p>
                 </div>
               </button>
             ))
@@ -446,6 +456,9 @@ export default function Inbox({ preview, start }: PageProps) {
             preview={preview}
             back={() => select()}
             showDetails={() => show(true)}
+            pin={() => {
+              if (!selected) go(query('/inbox/' + detail.item.id, params), true)
+            }}
             refresh={() => focused.refetch()}
           />
         ) : !id ? (

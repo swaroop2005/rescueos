@@ -460,6 +460,7 @@ export function Overview({ profile, start }: PageProps) {
                       <th>AWB</th>
                       <th>Brand</th>
                       <th>Issue</th>
+                      <th>Response</th>
                       <th>Language</th>
                       <th>Last activity</th>
                       <th>
@@ -484,9 +485,10 @@ export function Overview({ profile, start }: PageProps) {
                         </td>
                         <td className="mono">{item.awb}</td>
                         <td>{item.brand}</td>
+                        <td>{reasons[item.reason]}</td>
                         <td>
                           <span className={cn('reason-label', item.replied ? 'orange' : 'gray')}>
-                            {item.replied ? 'Needs operator' : 'No reply'}
+                            {item.replied ? 'Replied' : 'No reply'}
                           </span>
                         </td>
                         <td>{languages[item.lang]}</td>

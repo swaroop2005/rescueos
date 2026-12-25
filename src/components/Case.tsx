@@ -263,6 +263,15 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
           <History c={c} />
         ) : (
           <>
+            {c.manualOnly && x.phase === 'human' && (
+              <div className="pending manual">
+                <strong>Manual review required</strong>
+                <p>
+                  Check the latest report and verified actions. Keep automatic booking paused until
+                  the desk has reviewed the shipment with the courier.
+                </p>
+              </div>
+            )}
             {c.pending && (
               <div className="pending">
                 <strong>Awaiting confirmation</strong>
@@ -343,7 +352,9 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
                         ? 'Desk queue'
                         : x.phase === 'waiting' || x.phase === 'active' || x.phase === 'review'
                           ? 'Assistant'
-                          : 'Complete'}
+                          : x.phase === 'syncing'
+                            ? 'Checking with TMS'
+                            : 'Complete'}
                   </dd>
                 </div>
                 {x.outcome && (

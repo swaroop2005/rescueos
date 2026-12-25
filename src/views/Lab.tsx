@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   ArrowRight,
+  Scale,
   CheckCircle2,
   FlaskConical,
   IndianRupee,
@@ -8,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
+import diagnostic from '../../evaluation/intent-snapshot.json'
 import type { EvalCase, EvalRun } from '../../shared/console'
 import { useLive, useMetrics } from '../api'
 import { count, humanize, languages, stamp } from '../format'
@@ -40,6 +42,7 @@ const label = (code: string) => outcomeLabels[code] ?? humanize(code)
 export default function Lab() {
   const reports = useLive<EvalRun[]>('/desk/reports', 240)
   const stats = useMetrics()
+  const [compare, showComparison] = useState(false)
   const [run, choose] = useState('')
   const r = reports.data?.find((v) => v.id === run) ?? reports.data?.[0]
   const [lang, setLang] = useState('')
@@ -55,22 +58,29 @@ export default function Lab() {
   return (
     <>
       <Title name="Agent lab" description="Reproducible checks on the supplied pilot conversations">
-        {r && (
-          <Picker
-            icon={<FlaskConical />}
-            label="Evaluation run"
-            options={reports.data!.map((v) => ({
-              value: v.id,
-              label: (v.mode === 'hosted' ? 'Hosted AI' : 'Offline') + ' · ' + stamp(v.at),
-            }))}
-            value={r.id}
-            onChange={(id) => {
-              choose(id)
-              setPage(1)
-            }}
-          />
-        )}
+        <div className="controls lab-controls">
+          <Button variant="outline" onClick={() => showComparison(true)}>
+            <Scale />
+            Compare models
+          </Button>
+          {r && (
+            <Picker
+              icon={<FlaskConical />}
+              label="Evaluation run"
+              options={reports.data!.map((v) => ({
+                value: v.id,
+                label: (v.mode === 'hosted' ? 'Hosted AI' : 'Offline') + ' · ' + stamp(v.at),
+              }))}
+              value={r.id}
+              onChange={(id) => {
+                choose(id)
+                setPage(1)
+              }}
+            />
+          )}
+        </div>
       </Title>
+      {compare && <Comparison close={() => showComparison(false)} />}
       {reports.isError ? (
         <Failed retry={reports.refetch} />
       ) : !reports.data ? (
@@ -104,11 +114,12 @@ export default function Lab() {
                 <Sparkles />
                 <h2>Model inference</h2>
                 <Help>
-                  Only approved vocabulary goes to the hosted models. Local policy, consent and
-                  address handling also work without a model.
+                  Calls include unavailable requests. Times and estimates cover successful model
+                  responses. Only approved vocabulary is shared. Local checks keep working during an
+                  outage.
                 </Help>
               </div>
-              <strong>{usage?.calls ?? 0} calls</strong>
+              <strong>{(usage?.calls ?? 0) + (usage?.errors ?? 0)} calls</strong>
               <p>
                 {r.mode === 'hosted'
                   ? `Gemma ${usage?.gemma} · Qwen ${usage?.qwen} · ${usage?.errors} unavailable`
@@ -328,6 +339,75 @@ function Replay({ example: e, close }: { example: EvalCase; close: () => void })
           {index === e.trace.length - 1 ? 'Restart' : 'Next step'}
           <ArrowRight />
         </Button>
+      </div>
+    </Modal>
+  )
+}
+
+function Comparison({ close }: { close: () => void }) {
+  const metrics: [string, (run: (typeof diagnostic.runs)[number]) => string][] = [
+    ['Intent matches', (r) => r.correct + ' / ' + r.total],
+    ...(['en', 'hinglish', 'hi', 'ta'] as const).map(
+      (key): [string, (run: (typeof diagnostic.runs)[number]) => string] => [
+        languages[key],
+        (r) => r.byLanguage[key] + ' / 6',
+      ],
+    ),
+    ['Unavailable', (r) => String(r.unavailable)],
+    ['Median time', (r) => Math.round(r.medianMs) + ' ms'],
+    ['Est. AI cost', (r) => '₹' + r.estimated.toFixed(3)],
+  ]
+  return (
+    <Modal
+      open
+      onClose={close}
+      title="Compare models"
+      className="comparison"
+      subtitle={'Recorded intent check · ' + diagnostic.recorded}
+    >
+      <div className="modal-content">
+        <p>
+          Two models read the same 24 fictional requests. Each language has six examples. This
+          separate test looks at intent only and makes no TMS changes.
+        </p>
+        <table aria-label="Intent recognition results">
+          <thead>
+            <tr>
+              <th scope="col">Measure</th>
+              <th scope="col">Gemma</th>
+              <th scope="col">Qwen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {metrics.map(([name, read]) => (
+              <tr key={name}>
+                <th scope="row">{name}</th>
+                {diagnostic.runs.map((r) => (
+                  <td key={r.provider}>{read(r)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h3>Where they differed</h3>
+        <p>
+          <span lang="ta">மனிதர் உதவி வேண்டும்</span> means “I need human help”. Gemma was unsure. Qwen
+          recognised the handoff. RescueOS also checks for explicit requests for a person before
+          calling either model.
+        </p>
+        <h3>How to read this check</h3>
+        <p>
+          Gemma 4 26B A4B handles the first pass. Qwen 3.8 27B is the fallback. Times cover provider
+          calls. Costs estimate all 24 inputs and outputs at ₹85 per USD. One small run cannot
+          predict customer outcomes.
+        </p>
+        <a
+          href="https://github.com/swaroop2005/rescueos/blob/main/evaluation/interpretation.ts"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Inspect test phrases and scoring <ArrowRight size={14} />
+        </a>
       </div>
     </Modal>
   )

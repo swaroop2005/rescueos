@@ -37,7 +37,7 @@ h3{font-size:14px}
 .spin{animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes appear{from{opacity:0}to{opacity:1}}
-@keyframes pop{from{transform:translateY(6px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes pop{from{transform:translateY(6px)}to{transform:translateY(0)}}
 @keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
 .route-skeleton{display:grid;gap:18px;grid-template-columns:repeat(4,1fr)}
 .route-skeleton i,.route-skeleton:after{border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(110deg,#fff 25%,#f7fafc 40%,#fff 55%);background-size:200% 100%;animation:shimmer 1.8s infinite;height:143px}
