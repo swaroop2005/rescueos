@@ -6,42 +6,9 @@ import { policyFor } from '../server/agent/policy'
 import { dueStep } from '../server/agent/silence'
 import { businessDate } from '../server/agent/time'
 import type { Action, Reason } from '../shared/domain'
-import { cost } from '../server/db/conversations'
-import { analysisResult, type AnalysisInput } from '../shared/interpret'
+import { endpoint, configured, inference, hosted } from './hosted'
 import type { Lang } from '../shared/interpret'
 
-// Hosted mode still uses a simulated transport system and never sends raw chats.
-// Set both variables only for a deployment that you own.
-const endpoint = process.env.RESCUE_ORIGIN
-const key = process.env.RESCUE_ADMIN_KEY
-const inference = { calls: 0, errors: 0, gemma: 0, qwen: 0, estimated: 0, duration: 0 }
-async function hosted(input: AnalysisInput) {
-  if (!endpoint || !key || new URL(endpoint).protocol !== 'https:')
-    throw new Error('Missing deployment')
-  try {
-    const r = await fetch(new URL('/api/admin/interpret', endpoint), {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + key,
-        'Content-Type': 'application/json',
-        'User-Agent': 'RescueOS Pilot Evaluation',
-      },
-      redirect: 'error',
-      body: JSON.stringify(input),
-      signal: AbortSignal.timeout(13000),
-    })
-    if (!r.ok) throw new Error('Interpretation unavailable')
-    const result = analysisResult.parse(await r.json())
-    inference.calls++
-    inference[result.provider]++
-    inference.estimated += cost(result)
-    inference.duration += result.ms
-    return result
-  } catch {
-    inference.errors++
-    throw new Error('Model call unavailable')
-  }
-}
 type Gold = {
   action: string
   day_offset: number
@@ -147,8 +114,7 @@ async function replay({ language, reason_code, brand, city, customer_turns }: In
 async function main() {
   const [file, dest] = process.argv.slice(2)
   if (!file) throw new Error('Provide the path to sample_conversations.jsonl')
-  if (endpoint && (!key || new URL(endpoint).protocol !== 'https:'))
-    throw new Error('Missing provider credentials')
+  if (endpoint && !configured) throw new Error('Missing provider credentials')
   const data = readFileSync(file, 'utf8')
   const cases = data
     .trim()
@@ -179,7 +145,9 @@ async function main() {
     if (
       action &&
       action.kind !== 'opt-out' &&
-      (!result.trace.includes('Awaiting confirmation') ||
+      (!result.trace.some(
+        (step) => step === 'Awaiting confirmation' || step === 'Order disputed',
+      ) ||
         !result.trace.includes('Customer confirmed'))
     )
       errors.push('consent')

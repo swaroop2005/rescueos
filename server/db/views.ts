@@ -138,7 +138,7 @@ export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conv
   const raw = await ctx.db.rows<
     Receipt & { payload: string }
   >(sql`select id,kind,attempts,status,created_at as created,
-  verified_at as verified,approved_message as approval,payload,error_code as error,evidence->>'event' as event
+  verified_at as verified,approved_message as approval,payload,error_code as error,evidence->>'event' as event, evidence->>'at' as "eventAt", (evidence->>'count')::int as "eventCount"
   from rescue.actions where tenant=${a.tenant} and conversation=${id} order by created_at desc`)
   const receipts = await Promise.all(
     raw.map(async ({ payload, ...op }) => {
@@ -175,6 +175,7 @@ export async function chat(ctx: Connection, tenant: string, id: string): Promise
     awb: '•••• ' + row.awb.slice(-4),
     language: s.lang,
     languages: row.info.policy.languages,
+    allowed: row.info.policy.allowed,
     phase: row.phase,
     reason: row.reason,
     owner: Boolean(row.owner),

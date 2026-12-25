@@ -47,7 +47,7 @@ export function normalize(value: string) {
     .trim()
 }
 const relative =
-  /\b(day\s+after\s+(?:tomorrow|tom+o?r+ow|tmrw|tom)|parso+n?|parson|parsu|narso|aaj|aj|today|kal|tom+o+r*ow|tomm?or+o?w|tom+|tmr+w?|tmrw|2moro|tomo|innaiku|iniku|naala?ikku|naalai|nalai|naalaiki|naaliki|naliku|indru|naalai marunaal|marunaal|in (?:one|two|three|four|five|[0-9]+) days?)\b|नरसों|परसों?|परसो|कल|आज|नरसो|நாளை\s*மறுநாள்|நாளைக்கு மிக அடுத்த நாள்|நாளைக்கு|நாளை|இன்று|இன்னைக்கு|மறுநாள்/giu
+  /\b(day\s+after(?:\s+(?:tomorrow|tom+o?r+ow|tmrw|tom))?(?!\s+(?:that|next|delivery))|parso+n?|parson|parsu|narso|aaj|aj|today|kal|tom+o+r*ow|tomm?or+o?w|tom+|tmr+w?|tmrw|2moro|tomo|innaiku|iniku|naala?ikku|naalai marunaal|naalai|nalai|naalaiki|naaliki|naliku|indru|marunaal|(?:in|after) (?:one|two|three|four|five|[0-9]+) days?)\b|नरसों|परसों?|परसो|कल|आज|नरसो|நாளை\s*மறுநாள்|நாளைக்கு மிக அடுத்த நாள்|நாளைக்கு|நாளை|இன்று|இன்னைக்கு|மறுநாள்/giu
 const dayNames = [
   /\b(sun(day)?|ravivaar|ravivar|itwar)\b|रविवार|ஞாயிறு/,
   /\b(mon(day)?|somvaar|somvar)\b|सोमवार|திங்கள்/,
@@ -70,6 +70,12 @@ function choose<T>(text: string, matches: { at: number; end: number; value: T }[
     const after = text.slice(end)
     previousEnd = end
     if (
+      /(?:\b(?:not|can't|cannot|can not|won't|wont|unable to|never|don't|dont)(?: (?:be|take|come|deliver|receive|attempt|make|it|this|the|delivery|available|there|home|on|in|for|at|do|accept|try)){0,6})\s+$/i.test(
+        before,
+      ) ||
+      /^\s*(?:is (?:bad|impossible|too late)|does(?:n't| not) (?:suit|work)|won't (?:suit|work)|can't (?:work|make it)|(?:में |को )?(?:नहीं|मत |नही)|(?:யில் |யை |ல் )?(?:வராத|முடியாது|வேண்டாம்))/.test(
+        after,
+      ) ||
       /(?:\bnot|\bdon'?t|\bno more|\binstead of|\bexcept|\bavoid)\s+(?:in the\s+|on\s+)?$/.test(
         before,
       ) ||
@@ -82,7 +88,7 @@ function choose<T>(text: string, matches: { at: number; end: number; value: T }[
     }
     if (
       !alternative.test(before) &&
-      /[,;]|\b(?:instead|rather|actually|sorry|change|make it|but|no)\b|बल्कि|नहीं|பதிலாக/.test(
+      /\b(?:instead|rather|actually|sorry|change|make it|but|no|i meant)\b|बल्कि|नहीं|பதிலாக/.test(
         before,
       )
     )
@@ -94,9 +100,9 @@ function choose<T>(text: string, matches: { at: number; end: number; value: T }[
 }
 function relativeOffset(token: string) {
   if (/^(aaj|aj|today|आज|இன்று|இன்னைக்கு|innaiku|iniku|indru)$/.test(token)) return 0
-  if (/^(day|par|पर|மறுநாள்|நாளை\s*மறுநாள்|marunaal)/.test(token)) return 2
+  if (/^(day|par|पर|மறுநாள்|நாளை\s*மறுநாள்|naalai marunaal|marunaal)/.test(token)) return 2
   if (/^(narso|नरस)/.test(token)) return 3
-  if (token.startsWith('in ')) {
+  if (/^(?:in|after) /.test(token)) {
     const n = token.split(' ')[1]!
     return (
       ({ one: 1, two: 2, three: 3, four: 4, five: 5 } as Record<string, number>)[n] ??
@@ -131,6 +137,24 @@ export function readTime(text: string, now: number) {
   )) {
     const mo = months.findIndex((name) => name.toLowerCase() === (m[2] ?? m[3])?.slice(0, 3))
     if (mo >= 0) parseDate(m, (m[1] ?? m[4])!, String(mo + 1), m[5])
+  }
+  // A bare ordinal is a date only in a calendar context. Skip ordinals in a
+  // previously parsed month expression and street or floor numbers.
+  for (const m of text.matchAll(
+    /(?:^|\b)(\d{1,2})(?:st|nd|rd|th|\s*(?:तारीख|तारिख|ஆம் தேதி|ம் தேதி))(?=$|[,.\s!])/gu,
+  )) {
+    if (dates.some((d) => m.index >= d.at && m.index < d.end)) continue
+    if (
+      /^\s+(?:floor|main|cross|road|street|lane|block|phase|avenue)\b/.test(
+        text.slice(m.index + m[0].length),
+      )
+    )
+      continue
+    const base = new Date(today)
+    const day = Number(m[1])
+    const futureMonth =
+      base.getUTCMonth() + (day < base.getUTCDate() && base.getUTCDate() >= 28 && day <= 3 ? 1 : 0)
+    parseDate(m, m[1]!, String((futureMonth % 12) + 1), String(year + Number(futureMonth === 12)))
   }
   for (const m of text.matchAll(relative))
     dates.push({

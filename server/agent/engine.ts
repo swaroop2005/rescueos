@@ -227,6 +227,7 @@ export async function decide(
   if (no && prior.proposal) {
     delete s.proposal
     if (s.focus === 'return') {
+      s.disputed = false
       s.focus = undefined
       s.queue = []
     }
@@ -301,36 +302,51 @@ export async function decide(
   // consent, supply a PIN or override an explicit negative or conflicting option.
   const hint = ai?.observation
   const guess = hint && !hint.ambiguous ? hint.goal : undefined
-  if ((intent.disputed || guess === 'dispute') && !intent.refuse && !intent.wanted) {
-    if (s.disputed && intent.disputed) {
-      s.focus = 'return'
-      s.queue = []
-      return propose({
-        kind: 'rto',
-        payload: { reason: 'Customer disputed the order and confirmed return' },
-      })
-    }
+  if (
+    (intent.disputed || (guess === 'dispute' && !timeSignal)) &&
+    !intent.refuse &&
+    !intent.wanted
+  ) {
+    // The customer may still want a family member's order. Make return a
+    // proposal and give a clear alternative. Only the next explicit assent acts.
     s.disputed = true
-    s.focus = undefined
-    return result(
+    s.focus = 'return'
+    s.queue = []
+    const offer = propose({
+      kind: 'rto',
+      payload: { reason: 'Customer disputed the order and confirmed return' },
+    })
+    if (offer.phase !== 'review') return offer
+    offer.event = 'Order disputed'
+    offer.text =
       say(
         l,
-        'I understand you didn’t place this order. Would you like to return it to the seller? You can also ask for a person.',
-        'Samajh gaya, aapne order nahi kiya. Seller ko wapas bhejna hai? Team se bhi baat kar sakte hain.',
-        'समझ गया कि आपने ऑर्डर नहीं किया। क्या इसे विक्रेता को लौटाना चाहते हैं? टीम से भी बात कर सकते हैं।',
-        'நீங்கள் ஆர்டர் செய்யவில்லை என்று புரிகிறது. விற்பனையாளருக்குத் திருப்பி அனுப்பவா? உதவியாளருடனும் பேசலாம்.',
-      ),
-      'Order disputed',
-    )
+        'You didn’t place this order. If someone at home ordered it, you can still ask for delivery.',
+        'Aapne yeh order nahi kiya. Ghar mein kisi ne kiya ho toh delivery ke liye keh sakte hain.',
+        'आपने यह ऑर्डर नहीं किया। अगर परिवार में किसी ने किया है तो आप डिलीवरी भी चुन सकते हैं।',
+        'நீங்கள் ஆர்டர் செய்யவில்லை. வீட்டில் யாராவது செய்திருந்தால் டெலிவரி கேட்கலாம்.',
+      ) +
+      '\n' +
+      offer.text
+    return offer
   }
   if (
     (intent.refuse && !intent.negativeReturn) ||
-    (s.disputed && yes) ||
     (no && !prior.focus && info.reason === 'CUSTOMER_REFUSED') ||
-    (guess === 'return' && !intent.negativeReturn && !intent.wanted && !timeSignal)
+    (guess === 'return' &&
+      !intent.negativeReturn &&
+      !intent.wanted &&
+      !intent.cod &&
+      !intent.prepaid &&
+      !timeSignal)
   ) {
-    if (timeSignal && intent.refuse && /\b(?:but|or|if|unless|otherwise|agar)\b/.test(t))
+    if (timeSignal && intent.refuse) {
+      s.focus = undefined
+      s.queue = []
+      delete s.date
+      delete s.slot
       return retry()
+    }
     s.focus = 'return'
     s.queue = []
     s.disputed = false

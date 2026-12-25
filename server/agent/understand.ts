@@ -24,6 +24,8 @@ export function preferred(value?: string | null): Lang {
 
 export function identify(value: string, prev: Lang): Lang {
   const text = normalize(value)
+  // Labels in the address form are metadata, not a request to switch languages.
+  if (/^address: .+landmark: .+city: .+pincode: /.test(text)) return prev
   if (/\b(english|angrezi)\b|अंग्रेज़ी|ஆங்கிலம்/.test(text)) return 'en'
   if (/\bhinglish\b/.test(text)) return 'hinglish'
   if (/\b(hindi|hindi me)\b|हिंदी|हिन्दी/.test(text)) return 'hi'
@@ -43,7 +45,7 @@ export function identify(value: string, prev: Lang): Lang {
   )
     return 'hinglish'
   if (
-    /\b(i|we|english|want|can|could|please|delivery|deliver|tomorrow|today|yes|don't|don't|not|never|address|need|send|time|cash|give|change|right|return|correct|you|stop wasting|don't|ordered|cancel|help|no thanks|what|where|morning|afternoon|evening)\b/.test(
+    /\b(i|we|english|want|can|could|please|delivery|deliver|tomorrow|today|yes|don't|not|never|address|need|send|time|cash|give|change|right|return|correct|you|stop wasting|ordered|cancel|help|no thanks|what|where|morning|afternoon|evening)\b/.test(
       text,
     )
   )
@@ -61,6 +63,19 @@ export function isOptOut(value: string) {
     )
   )
     return true
+  // A negated opt-out or a location such as "bus stop" must not silence a customer.
+  if (
+    /\b(?:do not|don't|dont|did not|didn't|never|not) (?:tell you to |ask(?:ed)? (?:you )?to |want to )?(?:stop|unsubscribe|opt[- ]?out)\b/.test(
+      t,
+    )
+  )
+    return false
+  if (
+    /\b(?:stop (?:all |these |the |any |all the )?(?:msgs?|messages?|calls?|texts?|notifications?|contact|reminders?)|(?:do not|don't|dont|never) (?:send|show)(?: me)?(?: any)?(?: more)? (?:messages?|texts?|notifications?|reminders?)|(?:messages?|msgs?|calls?|sms|contact) (?:mat |na )(?:karna|kijiye|bhejna))\b|(?:संदेश|मैसेज|मेसेज|कॉल).{0,15}(?:नहीं चाहिए|भेजना बंद|अभी रोक|न भेज|मत भेज)|(?:மெசேஜ்|செய்தி).{0,25}(?:அனுப்பாதீ|வர வேண்டாம்)/u.test(
+      t,
+    )
+  )
+    return true
   return /\b(unsubscribe|opt[- ]?out|do not contact|no more (?:texts|messages|notifications|calls)|remove (?:me|my number) from|leave me alone|stop (?:sending|calling|texting|contacting|messaging|reminders|msgs?|messages|notifications|spamming|whatsapp|bhejna)|(?:don't|dont|do not|never) (?:ever )?(?:text|msg|message|call|contact|ping)(?: me| us)?(?: again| anymore)?(?:$|\b)|(?:msg|messages?|sms|call|contact|text|whatsapp) (?:karna |bhejna )?(?:mat (?:kar[o]?|bhej[o]?|bhejna)|band (?:karo|kar|kro))|(?:mat bhej[o]?|mat karo) (?:msg|message|call)s?)\b|(?:संदेश|मैसेज|मेसेज|फ़ोन|फोन|कॉल|संपर्क).{0,20}(?:नहीं (?:कर|भेज)|ना (?:कर|भेज)|मत (?:कर|भेज)|बंद (?:कर|की))|(?:बंद करें|बंद करो|रोकें|रुको)$|(?:செய்தி|மெசேஜ்|தொடர்பு|அழைப்பு).{0,25}(?:வேண்டாம்|நிறுத்து|அனுப்பாத|கொள்ளாத)|^நிறுத்து/.test(
     t,
   )
@@ -71,7 +86,7 @@ export function abuse(t: string) {
   )
 }
 export function financial(t: string) {
-  return /\b(?:discounts?|refunds?|refundable|cashback|cash back|free (?:delivery|shipping|gift|of cost)|(?:delivery|shipping) (?:free|charge waive)|offer|coupon|waive|money back|paisa wapas|paise wapas|chhoot|muft)\b|% (?:off|kam)|₹\s*\d+\s*off|छूट|रिफं[डड]|रिफ़ंड|पैसे वापस|मुफ्त|फ़्री|தள்ளுபடி|இலவச|பணத்தைத்? திரு|ரீஃபண்ட்/.test(
+  return /\b(?:discounts?|refunds?|refundable|cashback|cash back|free (?:delivery|shipping|gift|of cost)|(?:delivery|shipping) (?:free|charge waive)|offer|coupon|waive|money back|paisa wapas|paise wapas|chhoot|muft)\b|(?:%|percent|per cent)\s*(?:off|kam|cheaper|less)|\b(?:price cut|reduce (?:the )?price|voucher|promo code|shipping on us|on the house)\b|₹\s*\d+\s*off|छूट|रिफंड|रिफ़ंड|पैसे वापस|मुफ्त|फ़्री|தள்ளுபடி|இலவச|பணத்தைத்? திரு|ரீஃபண்ட்/.test(
     t,
   )
 }
@@ -90,10 +105,32 @@ export function command(t: string) {
     .replace(/[,.!?।…:"'ʼ，;]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  const yes =
-    /^(?:(?:yes+|yep|yeah|y|okay|ok+|sure|confirm(?:ed)?|correct|right|absolutely|go ahead|sounds good|that works|do it|please|book it|proceed|looks good|please do|done|fine|perfect|alright|thanks?|thank you|it is correct|yes that s right|haan+|ha+n?|ji|bilkul|sahi|hai|theek|thik|karo|kar do|kardo|kar dijiye|chalega|pakka|हाँ|हां|हा|जी|सही|है|ठीक|कर दो|करें|पक्का|पुष्टि|कर दीजिए|बिल्कुल|ஆம்|ஆமாம்|சரி|சரிதான்|செய்யுங்கள்|சரியாக|உறுதி|ama|aama|seri|okey|👍(?:🏻|🏼|🏽|🏾|🏿)?|✅)\s*)+$/u.test(
-      c,
-    )
+  // Accept a short, complete assent. A trailing condition or question requires a new turn.
+  // Match disjoint tokens with explicit boundaries to avoid a nested, unbounded regex.
+  const polite =
+    /^(?:please|pls|plz|thanks?|thank you|kindly|ji|bhai(?:ya)?|sir|madam|जी|कृपया|धन्यवाद|நன்றி)$/u
+  const affirm =
+    /^(?:yes+|yep|yup|yeah|y|okay|ok+|okey|sure|i confirm|confirm(?:ed)?(?: it| the (?:booking|change|slot))?|correct|right|absolutely|go ahead(?: with (?:it|that))?|sounds good|(?:this|that|it) works(?: for me)?|works for me|do (?:it|that)|book (?:it|that)|proceed(?: with (?:it|that))?|looks (?:good|right)|done|fine|perfect|alright|please do|(?:it is|that s|yes that s|that is|it s) (?:right|correct|fine)|ha+n*|ji haan|bilkul|bilkul sahi|sahi(?: hai)?|theek(?: hai)?|thik(?: hai)?|karo|kar (?:do|de|dijiye|dena)|kar[do]+|krdo|chalega|pakka|हाँ|हां|हा|सही(?: है)?|ठीक(?: है)?|कर (?:दो|दें|दीजिए|दीजिये|दिया)|करें|पक्का|पुष्टि(?: करता हूँ| करती हूँ)?|बि(?:ल्कु|लकु)ल|ஆம்|ஆமாம்|சரி|சரிதான்|செய்யுங்கள்|சரியாக|உறுதி(?: செய்கிறேன்| செய்யுங்கள்)?|உறுதிப்படுத்துகிறேன்|ama|aama|seri|👍(?:🏻|🏼|🏽|🏾|🏿)?|✅)$/u
+  const parts = c.split(' ')
+  let yes = false
+  if (c.length <= 96 && parts.length <= 16 && !t.includes('?')) {
+    for (let i = 0; i < parts.length;) {
+      let matched = false
+      for (let j = Math.min(parts.length, i + 5); j > i; j--) {
+        const chunk = parts.slice(i, j).join(' ')
+        const positive = affirm.test(chunk)
+        if (!positive && !polite.test(chunk)) continue
+        if (positive) yes = true
+        i = j
+        matched = true
+        break
+      }
+      if (!matched) {
+        yes = false
+        break
+      }
+    }
+  }
   const no =
     /^(no|nope|nah|n|no thanks|change|edit|change it|wrong|not correct|cancel|go back|redo|nahi|nahin|nhi|galat|na|नहीं|नही|गलत|बदलें|திருத்து|இல்லை|தவறு|வேண்டாம்|illa)$/u.test(
       c,
@@ -102,8 +139,12 @@ export function command(t: string) {
 }
 
 export function interests(t: string) {
+  const rejectedPayment =
+    /\b(?:(?:no|not|don't|dont|do not|cannot|can't|won't|dont want|don't want|do not want)(?: to)? (?:pay |switch to |go )?(?:online|prepaid|upi|by card)|(?:prepaid|upi|online)(?: payment)? (?:nahi|nhi|nahin|mat))\b|(?:ऑनलाइन|प्रीपेड|यूपीआई).{0,12}(?:नहीं|मत |नही)|(?:ஆன்லைன்|முன்பணம்|யுபிஐ).{0,14}(?:வேண்டாம்|முடியாது|இல்லை)/u.test(
+      t,
+    )
   const negativeReturn =
-    /\b(?:don't|do not|dont|never|won't|no|not) (?:want to )?(?:cancel|return|send back)|(?:cancel|return|wapas) (?:nahi|mat|nhi)|रद्द मत|वापस मत|ரத்து செய்யாத/.test(
+    /\b(?:didn't|did not|didnt|never|don't|do not|dont|won't|no|not) (?:want to )?(?:cancel|return|send back|refuse|reject)|(?:cancel|return|wapas) (?:nahi|mat|nhi)|रद्द मत|वापस मत|ரத்து செய்யாத/.test(
       t,
     )
   const disputed =
@@ -112,15 +153,17 @@ export function interests(t: string) {
     )
   const refuse =
     !negativeReturn &&
-    /\b(?:cancel(?:led|lation)?|return(?: it)?|send (?:it )?back|take (?:it )?back|refuse|reject|rto|(?:no longer|do not|don't|dont|don't|didn't|won't) (?:need|want|accept|take|receive)|not interested|no need|(?:nahi|nhi|nahin) (?:chahiye|chaiye|lena|lunga)|(?:chahiye|lena) nahi|wapas|vapas|vendam)\b|वापस ले|नहीं चाहिए|रद्द|திருப்பி அனுப்ப|ரத்து செய்ய|இனி வேண்டாம்|வேண்டாம்$/.test(
+    !rejectedPayment &&
+    /\b(?:cancel(?:led|lation)?|return(?: it)?|send (?:it )?back|take (?:it )?back|refuse|reject|rto|(?:no longer|do not|don't|dont|didn't|won't) (?:need|want|accept|take|receive)|not interested|no need|(?:nahi|nhi|nahin) (?:chahiye|chaiye|lena|lunga)|(?:chahiye|lena) nahi|wapas|vapas|vendam)\b|वापस ले|नहीं चाहिए|नही चाहिए|रद्द|திருப்பி அனுப்ப|ரத்து செய்ய|இனி வேண்டாம்|வேண்டாம்$/.test(
       t,
     )
   const wanted =
     negativeReturn ||
-    /\b(?:still want|yes i want|i (?:do )?want (?:it|this|the (?:order|parcel))|yes deliver|please deliver|want delivery|haan chahiye|dobara|deliver again|redeliver|reschedule|reattempt|retry|send again|come again|try again|please come|bhej do|bhejo|aana|aa jao|bring it|collect it|chahiye|venum)\b|भेज|चाहिए|फिर से|दोबारा|फिर आ|வேண்டும்|வாருங்கள்|அனுப்புங்கள்|மீண்டும்/.test(
+    /\b(?:when (?:can|will|would)|how soon|what (?:time|slots?|dates?|days?)|still want|yes i want|i (?:do )?want (?:it|this|the (?:order|parcel))|yes deliver|please deliver|want delivery|haan chahiye|dobara|deliver again|redeliver|reschedule|reattempt|retry|send again|come again|try again|please come|bhej do|bhejo|aana|aa jao|bring it|collect it|chahiye|venum)\b|भेज|चाहिए|फिर से|दोबारा|फिर आ|வேண்டும்|வாருங்கள்|அனுப்புங்கள்|மீண்டும்/.test(
       t,
     )
   const cod =
+    rejectedPayment ||
     /\b(?:keep (?:it )?cod|stick (?:with|to) (?:cash|cod)|cash (?:only|is ready|ready|now|on delivery)|pay (?:by |in |with )?cash|(?:no|not|don't|dont|cannot|can't) (?:want to )?(?:pay )?(?:online|prepaid|upi)|online nahi|cod hi)\b|नकद दूँ|रोख|ரொக்கமாக/.test(
       t,
     )

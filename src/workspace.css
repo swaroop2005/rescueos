@@ -282,3 +282,4 @@
  .lab-table .data-table :is(th,td):nth-child(3){max-width:80px;white-space:normal}
  .outcome-grid{grid-template-columns:1fr 1fr}
 }
+.approved-copy{white-space:pre-line;line-height:1.55}

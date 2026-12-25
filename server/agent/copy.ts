@@ -62,16 +62,43 @@ export function opening(info: CaseInfo, l: Lang, noPreference = false) {
       : info.policy.tone === 'formal'
         ? say(l, 'Hello. ', 'Namaste. ', 'नमस्कार। ', 'வணக்கம். ')
         : say(l, 'Hi! ', 'Hi! ', 'नमस्ते! ', 'வணக்கம்! ')
-  const question =
-    info.reason === 'COD_NOT_READY' && !info.policy.allowed.includes('payment-mode')
-      ? say(
-          l,
-          'Cash wasn’t ready. When would you like us to try again?',
-          'Cash ready nahi tha. Kab dobara aayein?',
-          'नकद राशि तैयार नहीं थी। हम दोबारा कब आएँ?',
-          'பணம் தயாராக இல்லை. மீண்டும் எப்போது வரலாம்?',
-        )
-      : say(l, ...(reasonCopy[info.reason] ?? reasonCopy.CUSTOMER_NOT_REACHABLE))
+  const can = info.policy.allowed
+  const reschedule = can.includes('reattempt')
+  const pay = can.includes('payment-mode')
+  const manual = say(
+    l,
+    'Our team can help with this failed delivery. Would you like to speak to a person?',
+    'Delivery ke liye hamari team madad kar sakti hai. Team se baat karna chahenge?',
+    'डिलीवरी में हमारी टीम मदद कर सकती है। क्या आप किसी से बात करना चाहेंगे?',
+    'டெலிவரிக்கு எங்கள் குழு உதவ முடியும். ஒருவரிடம் பேச விரும்புகிறீர்களா?',
+  )
+  let question = say(l, ...(reasonCopy[info.reason] ?? reasonCopy.CUSTOMER_NOT_REACHABLE))
+  if (info.reason === 'ADDRESS_ISSUE' && !can.includes('address')) question = manual
+  if (
+    (info.reason === 'CUSTOMER_NOT_REACHABLE' || info.reason === 'FUTURE_DELIVERY_REQUESTED') &&
+    !reschedule
+  )
+    question = manual
+  if (info.reason === 'CUSTOMER_REFUSED' && !can.includes('rto') && !reschedule) question = manual
+  if (info.reason === 'COD_NOT_READY') {
+    if (!pay && !reschedule) question = manual
+    else if (!pay)
+      question = say(
+        l,
+        'Cash wasn’t ready. When would you like us to try again?',
+        'Cash ready nahi tha. Kab dobara aayein?',
+        'नकद राशि तैयार नहीं थी। हम दोबारा कब आएँ?',
+        'பணம் தயாராக இல்லை. மீண்டும் எப்போது வரலாம்?',
+      )
+    else if (!reschedule)
+      question = say(
+        l,
+        'Cash wasn’t ready. Would you like a secure payment link?',
+        'Cash ready nahi tha. Online payment link chahiye?',
+        'नकद राशि तैयार नहीं थी। क्या आप भुगतान का लिंक चाहते हैं?',
+        'பணம் தயாராக இல்லை. பணம் செலுத்த இணைப்பு வேண்டுமா?',
+      )
+  }
   const footer = say(
     l,
     'Reply STOP to opt out.',

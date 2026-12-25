@@ -40,6 +40,8 @@ export interface Receipt {
   summary: string
   error?: string
   event?: string
+  eventAt?: string
+  eventCount?: number
 }
 export interface Journal {
   label: string
@@ -107,6 +109,7 @@ export interface ChatState {
   awb: string
   language: Lang
   languages: Lang[]
+  allowed: Policy['allowed']
   phase: Phase
   reason: Reason
   owner: boolean

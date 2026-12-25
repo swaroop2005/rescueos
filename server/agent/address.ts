@@ -16,6 +16,20 @@ const knownCity =
 const house =
   /^(?:(?:house|door|plot|flat|shop|h|apt|room|villa|building|unit|मकान|घर|வீட்டு)\s*(?:number|no\.?|num|नंबर|संख्या|எண்)?\s*[:#-]?\s*)?(?:[a-z]{1,3}[-/ ]?)?#?\d{1,5}(?:[a-z]|[-/][a-z0-9]+)*\s*$/iu
 const hasNumber = (v: string) => /(?:[0-9]|[०-९]|[௦-௯])/.test(v)
+// Street, sector and floor numbers alone are not a house identifier.
+const hasHouse = (text: string) =>
+  hasNumber(
+    text
+      .replace(
+        /\b(?:street|road|rd|sector|floor|avenue|main|phase|block|lane|gali|ward|cross)\s*(?:no\.?)?\s*[-:#]?\s*\d+[a-z]?\b/gi,
+        ' ',
+      )
+      .replace(
+        /\b\d+(?:th|st|nd|rd)?\s*(?:floor|cross|main|street|lane|road|avenue|phase|sector|block)\b/gi,
+        ' ',
+      )
+      .replace(/(?:सेक्टर|गली|सड़क|தெரு)\s*(?:नं\.?|नंबर|எண்)?\s*[-:#]?\s*\d+/gu, ' '),
+  )
 const zip =
   /(?:\b(?:pin(?:\s*code)?|postal\s*code|zip(?:\s*code)?)\b|पिन\s*कोड|पिन|பின்கோடு|பின் கோடு)\s*(?:no\.?|number)?\s*(?:is|hai|है)?[ :#=-]*(\d[\d -]{2,9}\d)(?!\d)/iu
 const simpleZip = /(?<![\d/-])\b(\d{3}[ -]?\d{2,4})\b(?![-/])/gu
@@ -45,7 +59,7 @@ const stripStart = (v: string) =>
 export function missingAddress(a: AddressDraft): AddressPart | undefined {
   if (!a.line1 || !/\p{L}{2}/u.test(a.line1.replace(/[\p{M}]/gu, '')) || house.test(a.line1))
     return 'line1'
-  if (!hasNumber(a.line1)) return 'house'
+  if (!hasHouse(a.line1)) return 'house'
   if (!a.landmark || a.landmark.length < 2 || emptyInfo.test(a.landmark)) return 'landmark'
   if (!a.city || a.city.length < 2 || emptyInfo.test(a.city)) return 'city'
   if (!a.pincode || !/^[1-9]\d{5}$/.test(a.pincode)) return 'pincode'
@@ -60,10 +74,24 @@ export function readAddress(raw: string, existing: AddressDraft, expect?: Addres
     .replace(/\s+/g, ' ')
     .trim()
   let invalidPin = false
+  const supplied = [...text.matchAll(simpleZip)]
+    .map((m) => m[1]!.replace(/\D/g, ''))
+    .filter((n) => n.length === 6)
+  if (new Set(supplied).size > 1) {
+    // Keep the existing draft and the other fields but force a single PIN.
+    a.pincode = undefined
+    invalidPin = true
+    text = clean(
+      text
+        .replace(zip, '')
+        .replace(simpleZip, '')
+        .replace(/(?:\s+|,)(?:or|ya|या|அல்லது)\s*$/iu, ''),
+    )
+  }
   const pin = text.match(zip) ?? [...text.matchAll(simpleZip)].at(-1)
   if (pin && pin.index !== undefined) {
     const v = pin[1]!.replace(/\D/g, '')
-    invalidPin = !/^[1-9]\d{5}$/.test(v)
+    invalidPin ||= !/^[1-9]\d{5}$/.test(v)
     a.pincode = invalidPin ? undefined : v
     text = clean(
       text.slice(0, pin.index) +
@@ -100,7 +128,7 @@ export function readAddress(raw: string, existing: AddressDraft, expect?: Addres
     /^(?:sorry|oops|माफ़ कीजिए|माफ कीजिए|क्षमा|மன்னிக்கவும்|actually|change|it is|no|yes|new|pin|correct|house number|okay|landmark|galat hai|not correct|use this|that's right|thanks?)$/iu
   if (text && !discard.test(text) && !emptyInfo.test(text)) {
     if (house.test(text)) {
-      if (a.line1 && !hasNumber(a.line1)) a.line1 = text + ', ' + a.line1
+      if (a.line1 && !hasHouse(a.line1)) a.line1 = text + ', ' + a.line1
       else if (a.line1)
         a.line1 = a.line1.replace(
           /^(?:(?:flat|house|plot|door|apt|shop|unit|number|no)\.?\s*)*(?:[a-z]{1,3}[-/ ]?)?#?\d+[a-z0-9/-]*/i,
@@ -120,7 +148,7 @@ export function readAddress(raw: string, existing: AddressDraft, expect?: Addres
         ) ||
           Boolean(near)))
     ) {
-      a.line1 = clean((a.house && !hasNumber(text) ? a.house + ', ' : '') + text).slice(0, 180)
+      a.line1 = clean((a.house && !hasHouse(text) ? a.house + ', ' : '') + text).slice(0, 180)
       delete a.house
     }
   }

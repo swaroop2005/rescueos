@@ -36,19 +36,20 @@ function QuickActions({
   busy: boolean
 }) {
   const l = x.language
-  const delivery = (
+  const enabled = x.allowed ?? []
+  const delivery = enabled.includes('reattempt') && (
     <button disabled={busy} onClick={() => open('slot')}>
       <CalendarClock />
       {say(l, 'Reschedule', 'Slot chunein', 'समय चुनें', 'நேரம் தேர்வு')}
     </button>
   )
-  const address = (
+  const address = enabled.includes('address') && (
     <button disabled={busy} onClick={() => open('address')}>
       <MapPin />
       {say(l, 'Fix address', 'Pata badlein', 'पता बदलें', 'முகவரி மாற்று')}
     </button>
   )
-  const pay = (
+  const pay = enabled.includes('payment-mode') && (
     <button
       disabled={busy}
       onClick={() =>
@@ -67,7 +68,7 @@ function QuickActions({
       {say(l, 'Pay online', 'Online pay', 'ऑनलाइन भुगतान', 'ஆன்லைன் கட்டணம்')}
     </button>
   )
-  const back = (
+  const back = enabled.includes('rto') && (
     <button
       disabled={busy}
       onClick={() =>
@@ -78,7 +79,12 @@ function QuickActions({
       {say(l, 'Return order', 'Wapas bhejein', 'वापस करें', 'திருப்பி அனுப்பு')}
     </button>
   )
-  if (x.phase === 'review' && x.proposal) {
+  if (
+    x.phase === 'review' &&
+    x.proposal &&
+    x.proposal !== 'opt-out' &&
+    enabled.includes(x.proposal)
+  ) {
     return (
       <div className="quick-chat review-options">
         <button

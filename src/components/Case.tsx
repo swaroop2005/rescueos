@@ -11,7 +11,16 @@ import {
   UserRound,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { stamp, time, dayLabel, languages, money, outcomeNames, humanize } from '../format'
+import {
+  stamp,
+  time,
+  dayLabel,
+  languages,
+  money,
+  outcomeNames,
+  humanize,
+  duration,
+} from '../format'
 import { cn, Avatar, Tip, Tag } from './ui'
 import type { Conversation, Message, Receipt } from '../../shared/console'
 import { reasons } from '../../shared/domain'
@@ -132,6 +141,13 @@ function Proof({ op, c }: { op: Receipt; c: Conversation }) {
   const [expanded, set] = useState(false)
   const approval = c.messages.find((m) => m.id === op.approval)
   const good = op.status === 'verified'
+  const index = approval ? c.messages.indexOf(approval) : -1
+  const proposal =
+    index > 0 && op.kind !== 'opt-out'
+      ? c.messages.slice(0, index).findLast((m) => m.sender === 'agent')
+      : undefined
+  const elapsed = op.verified ? (Date.parse(op.verified) - Date.parse(op.created)) / 1000 : null
+  const estimated = c.ai.reduce((total, x) => total + x.cost, 0)
   return (
     <div className={cn('proof', !good && 'proof-pending')}>
       <div>
@@ -146,15 +162,37 @@ function Proof({ op, c }: { op: Receipt; c: Conversation }) {
       </button>
       {expanded && (
         <dl>
-          <dt>Customer instruction</dt>
+          {proposal && (
+            <>
+              <dt>Proposal shown to customer</dt>
+              <dd className="approved-copy">
+                {op.kind === 'address' ? op.summary : proposal.text}
+              </dd>
+            </>
+          )}
+          <dt>{op.kind === 'opt-out' ? 'Customer instruction' : 'Customer confirmation'}</dt>
           <dd>{approval ? '“' + approval.text + '”' : 'Message ' + op.approval}</dd>
           <dt>TMS event</dt>
           <dd>{op.event ? humanize(op.event) : op.error ? humanize(op.error) : 'Verifying'}</dd>
+          {op.eventCount != null && (
+            <>
+              <dt>Matching event type in TMS timeline</dt>
+              <dd>
+                {op.eventCount} {op.eventCount === 1 ? 'entry' : 'entries'}
+                {op.eventAt ? ' · ' + stamp(op.eventAt) + ' IST' : ''}
+              </dd>
+            </>
+          )}
           <dt>{good ? 'Verified' : 'Requested'} at</dt>
           <dd>{stamp(op.verified ?? op.created)} IST</dd>
-          <dt>
-            Operation ID · {op.attempts} {op.attempts === 1 ? 'attempt' : 'attempts'}
-          </dt>
+          <dt>Verification time · worker attempts</dt>
+          <dd>
+            {elapsed === null ? 'Pending' : elapsed < 1 ? 'Under 1s' : duration(elapsed)} ·{' '}
+            {op.attempts}
+          </dd>
+          <dt>Est. AI cost for this chat</dt>
+          <dd>₹{estimated.toFixed(4)}</dd>
+          <dt>Operation ID</dt>
           <dd className="mono">
             {op.id.slice(0, 12)}… <Copy text={op.id} label="Copy operation ID" />
           </dd>
