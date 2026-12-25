@@ -398,6 +398,11 @@ function Room({ id, preview }: { id: string; preview: boolean }) {
           {x.phase === 'opted_out'
             ? say(l, 'Messages stopped', 'Messages band hain', 'संदेश बंद हैं', 'செய்திகள் நிறுத்தப்பட்டன')
             : say(l, 'Conversation closed', 'Chat band hai', 'चैट समाप्त हुई', 'உரையாடல் முடிந்தது')}
+          {x.phase !== 'opted_out' && (
+            <button className="stop-option" disabled={!!sending} onClick={() => open('stop')}>
+              {say(l, 'Stop messages', 'Messages band karein', 'संदेश बंद करें', 'செய்திகளை நிறுத்து')}
+            </button>
+          )}
         </div>
       ) : (
         <div className="customer-composer">

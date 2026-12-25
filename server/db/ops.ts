@@ -134,14 +134,22 @@ export async function invite(ctx: Connection, a: Desk, id: string, resume = fals
 }
 
 export async function tryRescue(ctx: Connection, a: Desk, reason: Reason, lang: Lang) {
-  const picked = await ctx.db.one<{ id: string }>(sql`
- select c.id from rescue.conversations c
+  return ctx.db.tx(async (db) => {
+    // Separate simultaneous demonstrations even when two people select the same issue.
+    const picked = await db.one<{ id: string; lang: Lang }>(sql`
+ select c.id,c.lang from rescue.conversations c
  join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr
+ join rescue.shipments s on s.tenant=c.tenant and s.awb=c.awb
+ left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
  where c.tenant=${a.tenant} and e.reason=${reason} and c.phase in ('waiting','human')
    and c.owner is null and c.replied_at is null and c.private_to is null
- order by (c.lang=${lang}) desc,(c.phase='waiting') desc,e.failed_at desc,c.id limit 1`)
-  if (!picked) throw new KnownError('NO_MATCH', 409)
-  return invite(ctx, a, picked.id, true)
+   and (p.policy is null or (p.policy->'languages') ? ${lang})
+ order by (c.lang=${lang}) desc,(c.lang='en') desc,(c.phase='waiting') desc,e.failed_at desc,c.id
+ limit 1 for update of c skip locked`)
+    if (!picked) throw new KnownError('NO_MATCH', 409)
+    const link = await invite(ctx, a, picked.id, true)
+    return { link, switchLanguage: picked.lang !== lang }
+  })
 }
 
 export async function redeem(ctx: Connection, id: string, token: string) {

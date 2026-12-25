@@ -42,8 +42,9 @@ import {
   useProfile,
   type LinkReply,
 } from './api'
-import { ago, count, stamp } from './format'
+import { ago, count, stamp, nativeNames } from './format'
 import { reasons, type Reason } from '../shared/domain'
+import { langs, type Lang } from '../shared/interpret'
 import type { Profile } from '../shared/console'
 import { Overview } from './views/Overview'
 import { useMedia } from './useMedia'
@@ -529,13 +530,14 @@ function Account({ onClose, isAdmin }: { onClose: () => void; isAdmin: boolean }
 }
 function TryRescue({ onClose, launch }: { onClose: () => void; launch: (v: LinkReply) => void }) {
   const [reason, set] = useState<Reason>('CUSTOMER_NOT_REACHABLE')
+  const [language, choose] = useState<Lang>('en')
   const [busy, waiting] = useState(false)
   return (
     <Modal
       open
       onClose={onClose}
       title="Try a rescue"
-      subtitle="Choose a delivery issue and reply as the customer. You can change language in the chat."
+      subtitle="Choose a delivery issue and a language, then reply as the customer."
     >
       <div className="modal-content">
         <div className="choices">
@@ -550,9 +552,18 @@ function TryRescue({ onClose, launch }: { onClose: () => void; launch: (v: LinkR
             )
           })}
         </div>
+        <div role="group" aria-label="Chat language" className="choose-lang">
+          {langs.map((code) => (
+            <button key={code} aria-pressed={language === code} onClick={() => choose(code)}>
+              {nativeNames[code]}
+            </button>
+          ))}
+        </div>
         <p className="note">
-          This opens an unclaimed sandbox case. Use fictional details only. A confirmed action
-          updates the test shipment.
+          Use fictional details only. A confirmed action updates a test shipment.
+          {language === 'hinglish'
+            ? ' We’ll request Hinglish in chat if the original message is in another language.'
+            : ''}
         </p>
         <Button
           variant="primary"
@@ -561,7 +572,7 @@ function TryRescue({ onClose, launch }: { onClose: () => void; launch: (v: LinkR
           onClick={async () => {
             try {
               waiting(true)
-              const r = await request<LinkReply>('/desk/try', { reason, language: 'en' })
+              const r = await request<LinkReply>('/desk/try', { reason, language })
               launch(r)
             } catch (e) {
               notifyError(e)

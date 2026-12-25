@@ -104,3 +104,10 @@
  .customer-composer{padding-block:7px}
  .chat-note{display:none}
 }
+.choose-lang {display:flex;gap:5px;background:#f0f4f6;padding:4px;margin-top:16px;border-radius:10px}
+.choose-lang button {flex:1;min-height:35px;font-size:12px;font-weight:560;border-radius:7px;color:#4e5c6f}
+.choose-lang button:hover{color:var(--teal)}
+.choose-lang button[aria-pressed=true]{background:#fff;color:var(--dark-teal);box-shadow:0 1px 4px #29384620}
+.customer-end{flex-wrap:wrap}
+.customer-end .stop-option{margin:0 0 0 5px;padding:3px}
+@media(max-width:370px){.choose-lang button{font-size:11px}}

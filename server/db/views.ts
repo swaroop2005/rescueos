@@ -125,6 +125,20 @@ function summary(action: Action) {
       return 'No further contact'
   }
 }
+// A conditional poll needs a single indexed query. Include timeline and
+// policy changes even when no customer messages arrived.
+export async function viewRevision(ctx: Connection, tenant: string, id: string, a?: Desk) {
+  const row = await ctx.db.one<{ revision: string }>(sql`
+  select concat_ws('-', c.version,coalesce(p.version,0),c.phase,
+    coalesce((select max(e.id) from rescue.timeline_events e where e.tenant=c.tenant and e.conversation=c.id),0),
+    case when c.owner=${a?.viewer ?? null} then 1 else 0 end,
+    to_char(now() at time zone 'Asia/Kolkata','YYYYMMDD')) as revision
+  from rescue.conversations c join rescue.shipments s using(tenant,awb)
+  left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
+  where c.tenant=${tenant} and c.id=${id} and ${a ? visible(a) : sql`true`}`)
+  if (!row) throw new KnownError('NOT_FOUND', 404)
+  return '"' + row.revision + '"'
+}
 export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conversation> {
   const row = await load(ctx, id, a)
   const item = await ctx.db.one<CaseListItem & { mode: string; reminder: string }>(sql`

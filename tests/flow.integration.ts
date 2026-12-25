@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { Database, sql } from '../server/db/client'
 import { ingest, registerDemo, startEvaluation, type Connection } from '../server/db/intake'
 import { load } from '../server/db/case'
-import { commandInput, changePolicy, invite, operate, redeem } from '../server/db/ops'
+import { commandInput, changePolicy, invite, operate, redeem, tryRescue } from '../server/db/ops'
 import { detail, list, listQuery, profile, snapshot, type Desk } from '../server/db/views'
 import { silence, tick } from '../server/scheduler'
 import { turn } from '../server/service'
@@ -318,4 +318,93 @@ it('recovers an accepted booking after verification went offline and the worker 
   expect(
     await ctx.db.one(sql`select status,attempts from rescue.actions where id=${action!.id}`),
   ).toEqual({ status: 'verified', attempts: 2 })
+})
+
+async function http(path: string, init: RequestInit = {}) {
+  const { app } = await import('../server/index')
+  const finishes: Promise<unknown>[] = []
+  const execution = {
+    waitUntil: (p: Promise<unknown>) => finishes.push(p),
+    passThroughOnException: () => {},
+    props: {},
+    exports: {},
+  }
+  const res = await app.request('https://sandbox.invalid/api' + path, init, ctx.env, execution)
+  await Promise.allSettled(finishes)
+  return res
+}
+it('validates browser scope again even on a conditional read and refreshes when the timeline changes', async () => {
+  const id = await testCase('X-VIEW')
+  const path = '/desk/cases/' + id
+  const first = await http(path)
+  expect(first.status).toBe(200)
+  const cookie = first.headers.get('set-cookie')!.split(';')[0]!
+  const revision = first.headers.get('etag')!
+  expect(revision).toBeTruthy()
+  expect(first.headers.get('cache-control')).toContain('no-store')
+  expect(await first.json()).toHaveProperty('item')
+  const headers = { cookie, 'If-None-Match': revision }
+  const next = await http(path, { headers })
+  expect(next.status).toBe(304)
+  await turn(ctx, id, guest, 'can i hear the options?')
+  expect((await http(path, { headers })).status).toBe(200)
+  await invite(ctx, guest, id)
+  expect((await http(path, { headers })).status).toBe(404)
+})
+it('resolves both exact evaluator hooks through Hono and keeps keys out of the returned chat', async () => {
+  const awb = 'X-HTTP'
+  const key = secret()
+  tms.events.set(awb, failed(awb))
+  const base = '/eval/conversations'
+  const body = (input: object) => ({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  const start = await http(base, body({ awb, tms_api_key: key }))
+  const first = (await start.json()) as { conversation_id: string; messages: { text: string }[] }
+  expect(Object.keys(first).sort()).toEqual(['conversation_id', 'messages'])
+  expect(JSON.stringify(first).includes(key)).toBe(false)
+  expect(first.messages[0]?.text).toContain('Dellivery')
+  expect((await http('/desk/cases/' + first.conversation_id)).status).toBe(404)
+  const send = (text: string) =>
+    http(base + '/' + first.conversation_id + '/messages', body({ text }))
+  const proposed = await send(date + ' morning')
+  expect(await proposed.json()).toMatchObject({
+    messages: [{ text: expect.stringContaining('morning') }],
+  })
+  await send('actually evening')
+  const end = await send('yes correct')
+  expect(await end.json()).toMatchObject({
+    messages: [{ text: expect.stringContaining('evening') }],
+  })
+  expect(tms.writes.size).toBe(1)
+  expect(tms.shipments.get(awb)?.next_attempt).toMatchObject({ date, slot: 'evening' })
+  expect((await http(base, body({ awb: 'bad input!', tms_api_key: key }))).status).toBe(400)
+  expect((await http(base, { method: 'POST', body: 'X'.repeat(8200) })).status).toBe(413)
+})
+
+it('allocates separate samples to concurrent guests and records their language request', async () => {
+  await Promise.all([
+    testCase('TEST-LANG-1'),
+    ingest(other, tenant, [failed('TEST-LANG-2')], new Map()),
+  ])
+  await testCase('TEST-LANG-3')
+  const [a, b] = await Promise.all([
+    tryRescue(ctx, guest, 'CUSTOMER_NOT_REACHABLE', 'en'),
+    tryRescue(other, operator, 'CUSTOMER_NOT_REACHABLE', 'en'),
+  ])
+  expect(a.link.id).not.toBe(b.link.id)
+  const profile = await http('/desk/profile')
+  const cookie = profile.headers.get('set-cookie')!.split(';')[0]!
+  const sample = await http('/desk/try', {
+    method: 'POST',
+    headers: { cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'CUSTOMER_NOT_REACHABLE', language: 'hinglish' }),
+  })
+  expect(sample.status).toBe(200)
+  const value = (await sample.json()) as { id: string }
+  const view = await info(value.id)
+  expect(view.item.lang).toBe('hinglish')
+  expect(view.messages.at(-1)?.text).toContain('Aapse')
 })

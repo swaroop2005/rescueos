@@ -116,7 +116,10 @@ export default function Lab() {
               </p>
               <p>
                 {usage?.calls
-                  ? Math.round(usage.duration / usage.calls) + ' ms mean model latency'
+                  ? Math.round(usage.duration / usage.calls) +
+                    ' ms avg. · ₹' +
+                    usage.estimated.toFixed(3) +
+                    ' est. per run'
                   : 'Deterministic fallback'}
               </p>
             </section>

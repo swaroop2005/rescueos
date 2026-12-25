@@ -1,7 +1,17 @@
 import type { Action, ActionKind, Address, Phase } from '../../shared/domain'
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
 import { allowedDate, normalize, readTime, businessDate } from './time'
-import { askDay, askField, askSlot, completed, review, say, transfer, type CaseInfo } from './copy'
+import {
+  opening,
+  askDay,
+  askField,
+  askSlot,
+  completed,
+  review,
+  say,
+  transfer,
+  type CaseInfo,
+} from './copy'
 import {
   abuse,
   askHuman,
@@ -248,6 +258,10 @@ export async function decide(
     )
   ) {
     if (s.proposal) return propose(s.proposal)
+    if (s.field && s.focus === 'address') return result(askField(l, s.field), 'Language changed')
+    if (s.focus === 'delivery')
+      return result(s.date ? askSlot(l) : askDay(l, now), 'Language changed')
+    if (prior.turns === 0) return result(opening(info, l), 'Language changed')
     return result(
       say(
         l,

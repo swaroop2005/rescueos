@@ -50,22 +50,31 @@ const friendly: Record<string, string> = {
 export function notifyError(e: unknown) {
   toast.error(e instanceof RequestError ? e.message : 'Couldn’t reach RescueOS. Please try again.')
 }
-export async function request<T>(path: string, data?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(
+  path: string,
+  data?: unknown,
+  signal?: AbortSignal,
+  previous?: T,
+): Promise<T> {
+  const tag = (previous as { etag?: string } | undefined)?.etag
   const r = await fetch('/api' + path, {
     method: data === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
     cache: 'no-store',
     headers:
       data === undefined
-        ? { Accept: 'application/json' }
+        ? { Accept: 'application/json', ...(tag ? { 'If-None-Match': tag } : {}) }
         : { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: data === undefined ? undefined : JSON.stringify(data),
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(85000)])
       : AbortSignal.timeout(85000),
   })
+  if (r.status === 304 && tag && previous) return previous
   const json = await r.json().catch(() => null)
   if (!r.ok || !json) throw new RequestError(json?.error ?? 'NETWORK', r.status)
+  const revision = r.headers.get('ETag')
+  if (revision && typeof json === 'object' && !Array.isArray(json)) json.etag = revision
   return json as T
 }
 export const query = (url: string, filter: Record<string, string | number | undefined>) => {
@@ -76,14 +85,37 @@ export const query = (url: string, filter: Record<string, string | number | unde
 }
 let lastActivity = Date.now()
 for (const event of ['pointerdown', 'keydown', 'scroll', 'focus'])
-  window.addEventListener(event, () => (lastActivity = Date.now()), { passive: true })
+  window.addEventListener(
+    event,
+    () => {
+      const resume = Date.now() - lastActivity > 120000
+      lastActivity = Date.now()
+      if (resume) void cache.refetchQueries({ type: 'active', stale: true })
+    },
+    { passive: true },
+  )
 export function useLive<T>(path: string | undefined, seconds: number) {
-  return useQuery<T>({
+  const result = useQuery<T>({
     queryKey: [path],
     enabled: !!path,
-    queryFn: ({ signal }) => request<T>(path!, undefined, signal),
-    refetchInterval: () => (Date.now() - lastActivity > 600000 ? false : seconds * 1000),
+    queryFn: ({ signal }) => request<T>(path!, undefined, signal, cache.getQueryData<T>([path])),
+    refetchInterval: (q) => {
+      const idle = Date.now() - lastActivity
+      if (idle > 600000) return false
+      const value = q.state.data as ChatState | Conversation | undefined
+      if (value && path && (path.startsWith('/chat/') || path.startsWith('/desk/cases/'))) {
+        const phase = 'item' in value ? value.item.phase : value.phase
+        const pending =
+          'receipts' in value &&
+          value.receipts.some((r) => ['pending', 'sending'].includes(r.status))
+        if (['closed', 'resolved', 'opted_out'].includes(phase) && !pending) return false
+      }
+      return idle > 120000 ? Math.max(60, seconds) * 1000 : seconds * 1000
+    },
   })
+  if (result.error instanceof RequestError && [403, 404, 410].includes(result.error.status))
+    return { ...result, data: undefined }
+  return result
 }
 export const reloadDesk = () =>
   cache.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/desk/') })

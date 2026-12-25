@@ -6,7 +6,16 @@ import { equals, Vault } from './privacy'
 import { sql, withDb } from './db/client'
 import { tenantId, type Connection } from './db/intake'
 import { KnownError } from './db/case'
-import { type Desk, detail, chat, profile, list, listQuery, snapshot } from './db/views'
+import {
+  type Desk,
+  detail,
+  chat,
+  profile,
+  list,
+  listQuery,
+  snapshot,
+  viewRevision,
+} from './db/views'
 import { cap, commandInput, invite, operate, redeem, tryRescue, changePolicy } from './db/ops'
 import { policySchema, brands } from './agent/policy'
 import { reasons, type Reason } from '../shared/domain'
@@ -77,8 +86,17 @@ deskApi.get('/desk/cases', async (c) => {
   const f = listQuery.parse(c.req.query())
   return c.json(await desk(c, (ctx, a) => list(ctx, a, f)))
 })
+async function conditional<T extends object>(c: Web, tag: string, read: () => Promise<T>) {
+  c.header('ETag', tag)
+  if (c.req.header('If-None-Match') === tag) return c.body(null, 304)
+  return c.json(await read())
+}
 deskApi.get('/desk/cases/:id', async (c) =>
-  c.json(await desk(c, (ctx, a) => detail(ctx, a, uuid(c)))),
+  desk(c, async (ctx, a) => {
+    const id = uuid(c)
+    const tag = await viewRevision(ctx, a.tenant, id, a)
+    return conditional(c, tag, () => detail(ctx, a, id))
+  }),
 )
 deskApi.post('/desk/cases/:id/operate', async (c) => {
   const input = commandInput.parse(await c.req.json())
@@ -99,7 +117,12 @@ deskApi.post('/desk/try', async (c) => {
   return c.json(
     await desk(c, async (ctx, a) => {
       await cap(ctx, ip(c), 'samples', 10)
-      return tryRescue(ctx, a, reason, language)
+      const { link, switchLanguage } = await tryRescue(ctx, a, reason, language)
+      if (switchLanguage) {
+        const preferred = { en: 'English', hinglish: 'Hinglish', hi: 'हिंदी', ta: 'தமிழ்' }
+        await turn(ctx, link.id, a, preferred[language])
+      }
+      return link
     }),
   )
 })
@@ -142,7 +165,12 @@ async function customer<T>(
     return task(ctx, user.tenant, id)
   })
 }
-deskApi.get('/chat/:id', async (c) => c.json(await customer(c, chat)))
+deskApi.get('/chat/:id', async (c) =>
+  customer(c, async (ctx, tenant, id) => {
+    const tag = await viewRevision(ctx, tenant, id)
+    return conditional(c, tag, () => chat(ctx, tenant, id))
+  }),
+)
 deskApi.post('/chat/:id/messages', async (c) => {
   const { text, nonce } = z
     .object({ text: z.string().trim().min(1).max(1600), nonce: z.uuid() })
