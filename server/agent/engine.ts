@@ -1,6 +1,6 @@
-import type { Action, ActionKind, Address, Phase } from '../../shared/domain'
+import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/domain'
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
-import { allowedDate, normalize, readTime, businessDate } from './time'
+import { allowedDate, normalize, readTime } from './time'
 import {
   opening,
   askDay,
@@ -86,7 +86,7 @@ export function stopped(state: State): Decision {
   }
 }
 
-export function afterSuccess(state: State, action: Action, now: number): Decision {
+export function afterSuccess(state: State, action: Action, now: number, policy?: Policy): Decision {
   if (action.kind === 'opt-out') return stopped(state)
   const s: State = {
     ...state,
@@ -97,7 +97,12 @@ export function afterSuccess(state: State, action: Action, now: number): Decisio
   const next = s.queue[0]
   s.queue = s.queue.slice(1)
   s.focus = next
-  if (next && action.kind !== 'rto' && action.kind !== 'reattempt') {
+  if (
+    next &&
+    action.kind !== 'rto' &&
+    action.kind !== 'reattempt' &&
+    (!policy || permitted(policy, kinds[next]))
+  ) {
     if (next === 'delivery' && s.date && s.slot && allowedDate(s.date, now)) {
       s.proposal = booking(s.date, s.slot)
     } else if (next === 'prepaid')
@@ -312,10 +317,20 @@ export async function decide(
     const input = modelInput(t, l, context)
     if (input) ai = await tools.analyze(input).catch(() => undefined)
   }
-  // The model can recommend a goal or a slot. It cannot confirm a write, change
-  // consent, supply a PIN or override an explicit negative or conflicting option.
+  // A model suggestion can disambiguate intent, but never supply ungrounded
+  // dates, override a direct request or create consent for an additional action.
   const hint = ai?.observation
-  const guess = hint && !hint.ambiguous ? hint.goal : undefined
+  const explicit =
+    timeSignal ||
+    intent.prepaid ||
+    intent.cod ||
+    intent.refuse ||
+    intent.wanted ||
+    intent.disputed ||
+    shouldReadAddress ||
+    yes ||
+    no
+  const guess = !explicit && hint && !hint.ambiguous ? hint.goal : undefined
   if (
     (intent.disputed || (guess === 'dispute' && !timeSignal)) &&
     !intent.refuse &&
@@ -384,7 +399,8 @@ export async function decide(
     (yes && info.reason === 'COD_NOT_READY' && !s.focus)
   const deliverySignal =
     timeSignal ||
-    intent.wanted ||
+    intent.reattempt ||
+    (intent.wanted && !paySignal && !addressSignal) ||
     intent.cod ||
     guess === 'delivery' ||
     (yes && !s.focus && info.reason !== 'COD_NOT_READY' && info.reason !== 'ADDRESS_ISSUE')
@@ -394,7 +410,14 @@ export async function decide(
   const goals: Goal[] = []
   if (addressSignal) goals.push('address')
   if (paySignal) goals.push('prepaid')
-  if (deliverySignal && !intent.disputed && (!addressSignal || time.slot.value))
+  if (
+    deliverySignal &&
+    !intent.disputed &&
+    (!addressSignal ||
+      time.slot.value ||
+      intent.reattempt ||
+      (time.date.value && !/\d+[-/]\d+/u.test(t)))
+  )
     goals.push('delivery')
   if (goals.length > 0) {
     s.disputed = false
@@ -417,17 +440,6 @@ export async function decide(
     if (time.slot.value) s.slot = time.slot.value
     if (!time.date.value && time.date.denied === s.date) delete s.date
     if (!time.slot.value && time.slot.denied === s.slot) delete s.slot
-    if (guess === 'delivery' && !hint?.ambiguous && !shouldReadAddress) {
-      if (
-        !s.date &&
-        !time.date.conflict &&
-        !time.date.denied &&
-        hint?.day != null &&
-        !/[\d]/.test(t)
-      )
-        s.date = businessDate(now, hint.day)
-      if (!s.slot && !time.slot.conflict && !time.slot.denied && hint?.slot) s.slot = hint.slot
-    }
     if (time.invalid || time.date.conflict) delete s.date
     if (time.slot.conflict || time.unsupported || time.exact) delete s.slot
   }

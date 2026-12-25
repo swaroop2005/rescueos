@@ -215,7 +215,13 @@ function Thread({
         <i /> <span>{languages[x.lang]}</span>
         <Tag item={x} />
       </div>
-      <div className="thread-body" ref={scroll}>
+      <div
+        className="thread-body"
+        ref={scroll}
+        role="region"
+        aria-label="Conversation history"
+        tabIndex={0}
+      >
         <ChatLog messages={data.messages} />
       </div>
       <div className="thread-foot">

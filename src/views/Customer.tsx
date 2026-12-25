@@ -307,7 +307,7 @@ function Edit({
     </Modal>
   )
 }
-function Room({ id, preview }: { id: string; preview: boolean }) {
+function Room({ id }: { id: string }) {
   const data = useChat(id)
   const x = data.data
   const [text, draft] = useState('')
@@ -340,7 +340,7 @@ function Room({ id, preview }: { id: string; preview: boolean }) {
     try {
       await request('/chat/' + id + '/messages', { text: value, nonce })
       await data.refetch()
-      if (preview) void reloadDesk()
+      void reloadDesk()
     } catch (e) {
       notifyError(e)
       draft(value)
@@ -380,7 +380,13 @@ function Room({ id, preview }: { id: string; preview: boolean }) {
           />
         )}
       </div>
-      <div ref={scroll} className="customer-body">
+      <div
+        ref={scroll}
+        className="customer-body"
+        role="region"
+        tabIndex={0}
+        aria-label={say(l, 'Chat history', 'Chat ke messages', 'बातचीत', 'உரையாடல்')}
+      >
         <div className="chat-note">
           {say(
             l,
@@ -509,7 +515,7 @@ export default function Customer({
       body="This one-time link may have expired. Open a new link from the rescue inbox."
     />
   ) : ready ? (
-    <Room id={id} preview={preview} />
+    <Room id={id} />
   ) : (
     <Loading label="Opening private chat…" />
   )

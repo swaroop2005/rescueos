@@ -128,7 +128,13 @@ export async function runOperation(
       recovering: job.attempts > 1,
       beforeSend: () => guard(ctx, row, job, action),
     })
-    return await complete(ctx, row, job, afterSuccess(row.snapshot, action, Date.now()), evidence)
+    return await complete(
+      ctx,
+      row,
+      job,
+      afterSuccess(row.snapshot, action, Date.now(), row.info.policy),
+      evidence,
+    )
   } catch (err) {
     return recover(ctx, row, job, err)
   }

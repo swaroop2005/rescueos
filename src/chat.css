@@ -92,7 +92,8 @@
  .quick-chat button{padding:7px 10px;gap:4px}
 }
 @media(max-width:400px){
- .merchant-avatar{display:none}
+ .merchant-avatar{width:32px;height:32px}
+ .merchant-avatar img{width:24px}
  .quick-chat button{font-size:11px;padding:6px 8px}
  .quick-chat button svg{height:12px;width:12px}
 }
@@ -110,4 +111,5 @@
 .choose-lang button[aria-pressed=true]{background:#fff;color:var(--dark-teal);box-shadow:0 1px 4px #29384620}
 .customer-end{flex-wrap:wrap}
 .customer-end .stop-option{margin:0 0 0 5px;padding:3px}
+@media(max-width:345px){.merchant-avatar{display:none}}
 @media(max-width:370px){.choose-lang button{font-size:11px}}

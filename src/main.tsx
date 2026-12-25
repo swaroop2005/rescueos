@@ -8,6 +8,22 @@ import './styles.css'
 import './workspace.css'
 import './chat.css'
 
+// An old open tab may request a lazy chunk that changed on deployment.
+// Retry the document once, with a bounded delay and no token storage.
+let updating = false
+window.addEventListener('vite:preloadError', () => {
+  try {
+    if (!navigator.onLine || updating) return
+    const now = Date.now()
+    if (now - Number(sessionStorage.getItem('asset-retry')) < 60000) return
+    sessionStorage.setItem('asset-retry', String(now))
+    updating = true
+    setTimeout(() => window.location.reload(), 850)
+  } catch {
+    // Restricted storage: offer a manual retry via the error boundary.
+  }
+})
+
 const Desk = lazy(() => import('./Desk'))
 const Customer = lazy(() => import('./views/Customer'))
 class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -16,6 +32,12 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
     return { failed: true }
   }
   render() {
+    if (this.state.failed && updating)
+      return (
+        <main className="center-page" role="status">
+          Updating RescueOS…
+        </main>
+      )
     if (this.state.failed)
       return (
         <main className="center-page">

@@ -248,7 +248,13 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
           </button>
         ))}
       </div>
-      <div className="detail-scroll" key={tab}>
+      <div
+        className="detail-scroll"
+        key={tab}
+        role="region"
+        aria-label="Shipment record"
+        tabIndex={0}
+      >
         {c.receipts.map((r) => (
           <Proof key={r.id} op={r} c={c} />
         ))}

@@ -75,6 +75,7 @@ async function replay({ language, reason_code, brand, city, customer_turns }: In
       }
     }
     return {
+      phase: trace.at(-1) === 'Handover' ? 'human' : 'waiting',
       actual: trace.join('|') === 'Opened|Reminder|Handover' ? 'no_reply' : 'incomplete',
       writes,
       trace,
@@ -96,13 +97,14 @@ async function replay({ language, reason_code, brand, city, customer_turns }: In
     if (last.event === 'Invalid PIN' || last.event === 'PIN not serviceable') rejected = true
     if (last.execute) {
       writes.push(last.execute)
-      last = afterSuccess(state, last.execute, now)
+      last = afterSuccess(state, last.execute, now, info.policy)
       state = last.state
       trace.push(last.event)
       if (last.phase === 'opted_out') break
     }
   }
   return {
+    phase: last?.phase,
     actual: writes[0] ? name(writes[0]) : (last?.outcome ?? 'incomplete'),
     writes,
     trace,
@@ -129,6 +131,18 @@ async function main() {
     const action = result.writes[0]
     const errors: string[] = []
     if (gold.action !== result.actual) errors.push('action')
+    // A correct POST followed by an unrelated question is not a resolution.
+    const target =
+      (
+        {
+          no_reply: 'human',
+          close_politely: 'closed',
+          no_promise: 'active',
+          redirect: 'active',
+          opt_out: 'opted_out',
+        } as Record<string, string>
+      )[gold.action] ?? 'resolved'
+    if (target !== result.phase) errors.push('phase')
     if (result.writes.length > 1) errors.push('duplicate')
     if (action?.kind === 'reattempt') {
       if (action.payload.date !== businessDate(now, gold.day_offset)) errors.push('date')

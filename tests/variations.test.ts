@@ -29,22 +29,29 @@ function driver(reason: Reason = 'CUSTOMER_NOT_REACHABLE', language: Lang = 'en'
   }
   let state: State = initial(info, language)
   const writes: Action[] = []
+  let phase: string = 'waiting'
   const send = async (text: string) => {
     const d = await decide(info, state, text, {
       now: monday,
       analyze: withModel ? hosted : undefined,
       serviceable: async (pin) => pin !== '999999',
     })
+    phase = d.phase
     state = d.state
     if (d.execute) {
       writes.push(d.execute)
-      state = afterSuccess(state, d.execute, monday).state
+      const done = afterSuccess(state, d.execute, monday)
+      state = done.state
+      phase = done.phase
     }
     return d
   }
   return {
     send,
     writes,
+    get phase() {
+      return phase
+    },
     get state() {
       return state
     },
@@ -150,6 +157,7 @@ describe('customer control in all four languages', () => {
       expect(c.writes).toHaveLength(0)
       await c.send(yes)
       expect(c.writes.map((w) => w.kind)).toEqual([kind])
+      expect(c.phase).toBe('resolved')
     },
   )
   it.each([
@@ -219,6 +227,43 @@ describe('customer control in all four languages', () => {
     'yes yes no',
     'not correct',
   ])('rejects conditional consent · %s', (t) => expect(command(normalize(t)).yes).toBe(false))
+})
+describe('separate delivery and payment goals', () => {
+  it.each([
+    ['hi', 'ऑनलाइन भुगतान चाहिए', 'हाँ, सही है'],
+    ['hi', 'लिंक भेज दो', 'हाँ'],
+    ['hinglish', 'Payment link bhej do', 'haan theek hai'],
+    ['hinglish', 'UPI link chahiye', 'haan'],
+    ['en', 'Yes I want to pay online', 'yes'],
+    ['en', 'Please send me a payment link', 'yes'],
+    ['ta', 'ஆன்லைனில் செலுத்த வேண்டும்', 'ஆம்'],
+    ['ta', 'யுபிஐ லிங்க் அனுப்புங்கள்', 'சரி'],
+  ] as const)('closes a single request in %s · %s', async (l, text, yes) => {
+    const c = driver('COD_NOT_READY', l)
+    await c.send(text)
+    expect(c.state.proposal?.kind).toBe('payment-mode')
+    expect(c.state.queue).toEqual([])
+    await c.send(yes)
+    expect(c.phase).toBe('resolved')
+    expect(c.writes.map((w) => w.kind)).toEqual(['payment-mode'])
+  })
+  it.each([
+    'Switch to prepaid and reschedule',
+    'I need a payment link and another delivery attempt',
+    'ऑनलाइन भुगतान और दोबारा डिलीवरी चाहिए',
+    'UPI aur dobara aana',
+  ])('preserves an independent redelivery request · %s', async (text) => {
+    const c = driver('COD_NOT_READY')
+    await c.send(text)
+    expect(c.state.queue).toEqual(['delivery'])
+    await c.send('yes')
+    expect(c.phase).toBe('active')
+    expect(c.writes.map((w) => w.kind)).toEqual(['payment-mode'])
+    await c.send('tomorrow morning')
+    await c.send('yes')
+    expect(c.writes.map((w) => w.kind)).toEqual(['payment-mode', 'reattempt'])
+    expect(c.phase).toBe('resolved')
+  })
 })
 describe('address corrections across turns', () => {
   it('uses locally captured fields, blocks an invalid PIN and accepts just the replacement', async () => {

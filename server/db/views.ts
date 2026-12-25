@@ -1,6 +1,6 @@
 import { sql } from './client'
 import { type Connection, scope } from './intake'
-import { KnownError, load, type Access } from './case'
+import { KnownError, type Access } from './case'
 import type {
   CaseListItem,
   ChatState,
@@ -15,6 +15,7 @@ import type { Action, Policy } from '../../shared/domain'
 import { availableDates } from '../agent/time'
 import { brands, policyFor } from '../agent/policy'
 import { z } from 'zod'
+import type { State } from '../agent/engine'
 
 export type Desk = Extract<Access, { kind: 'demo' }>
 const visible = (a: Desk) =>
@@ -91,7 +92,7 @@ export async function list(ctx: Connection, a: Desk, f: Filters): Promise<ListRe
       : f.sort === 'latest'
         ? sql`e.failed_at desc`
         : f.sort === 'priority'
-          ? sql`(c.replied_at is not null) desc,e.attempt desc,c.last_touch desc`
+          ? sql`(c.replied_at is not null) desc,(c.phase='human' and c.owner is null) desc,e.attempt desc,c.last_touch desc`
           : sql`(c.replied_at is not null) desc,c.last_touch desc`
   const rows = await ctx.db.rows<CaseListItem & { total: number }>(sql`
    select ${fields(a)},count(*) over()::int total from ${join}
@@ -100,10 +101,20 @@ export async function list(ctx: Connection, a: Desk, f: Filters): Promise<ListRe
   return { items, total: rows[0]?.total ?? 0, page: f.page, limit: f.limit }
 }
 
-async function messages(ctx: Connection, tenant: string, id: string): Promise<Message[]> {
-  const rows = await ctx.db.rows<Omit<Message, 'text'> & { body: string }>(sql`
-   select id,body,sender,sent_at as at from rescue.messages
-   where tenant=${tenant} and conversation=${id} order by id desc limit 150`)
+type SealedMessage = Omit<Message, 'text'> & { body: string }
+// Read the conversation and its dependent records at one PostgreSQL snapshot.
+// Otherwise an approval arriving between SELECTs could leave an old proposal
+// on screen beside a new receipt. Use text for bigint message IDs in JSON.
+const transcript = sql`coalesce((select json_agg(m) from (
+  select id::text,body,sender,sent_at as at from rescue.messages
+    where tenant=c.tenant and conversation=c.id order by messages.id desc limit 150
+  ) m),'[]') as transcript`
+async function messages(
+  ctx: Connection,
+  tenant: string,
+  id: string,
+  rows: SealedMessage[],
+): Promise<Message[]> {
   return Promise.all(
     rows.reverse().map(async ({ body, ...m }) => ({
       ...m,
@@ -140,60 +151,96 @@ export async function viewRevision(ctx: Connection, tenant: string, id: string, 
   return '"' + row.revision + '"'
 }
 export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conversation> {
-  const row = await load(ctx, id, a)
-  const item = await ctx.db.one<CaseListItem & { mode: string; reminder: string }>(sql`
- select ${fields(a)},s.payment_mode as mode,c.reminder_at as reminder
- from ${join} where c.id=${id} and ${visible(a)} and c.tenant=${a.tenant}`)
-  if (!item) throw new KnownError('NOT_FOUND', 404)
-  const entries = await messages(ctx, a.tenant, id)
-  const history = await ctx.db.rows<Journal>(
-    sql`select at,actor,label,detail from rescue.timeline_events where tenant=${a.tenant} and conversation=${id} order by at,id limit 250`,
-  )
-  const raw = await ctx.db.rows<
-    Receipt & { payload: string }
-  >(sql`select id,kind,attempts,status,created_at as created,
-  verified_at as verified,approved_message as approval,payload,error_code as error,evidence->>'event' as event, evidence->>'at' as "eventAt", (evidence->>'count')::int as "eventCount"
-  from rescue.actions where tenant=${a.tenant} and conversation=${id} order by created_at desc`)
+  type Combined = CaseListItem & {
+    state: string
+    mode: string
+    reminder: string
+    transcript: SealedMessage[]
+    remark: string
+    journal: Journal[]
+    operations: (Omit<Receipt, 'summary'> & { payload: string })[]
+    usage: Conversation['ai']
+  }
+  const row = await ctx.db.one<Combined>(sql`
+   select ${fields(a)},c.state,s.payment_mode as mode,c.reminder_at as reminder,e.remark,
+     ${transcript},
+     coalesce((select json_agg(j) from (
+       select at,actor,label,detail from rescue.timeline_events
+       where tenant=c.tenant and conversation=c.id order by at desc,id desc limit 250
+     ) j),'[]') as journal,
+     coalesce((select json_agg(w) from (
+       select id,kind,attempts,status,created_at as created,verified_at as verified,
+       approved_message::text as approval,payload,error_code as error,evidence->>'event' as event,
+       evidence->>'at' as "eventAt",(evidence->>'count')::int as "eventCount"
+       from rescue.actions where tenant=c.tenant and conversation=c.id order by created_at desc
+     ) w),'[]') as operations,
+     coalesce((select json_agg(u) from (
+       select model,sum(latency_ms)::int as ms,sum(estimated_inr)::float as cost,count(*)::int as turns
+       from rescue.ai_usage where tenant=c.tenant and conversation=c.id group by model
+     ) u),'[]') as usage
+   from ${join} where c.id=${id} and ${visible(a)} and c.tenant=${a.tenant}`)
+  if (!row) throw new KnownError('NOT_FOUND', 404)
+  const {
+    mode,
+    reminder,
+    remark,
+    transcript: entries,
+    state,
+    journal,
+    operations,
+    usage,
+    ...item
+  } = row
+  const current = await ctx.vault.open<State>(scope(a.tenant, id, 'state'), state)
   const receipts = await Promise.all(
-    raw.map(async ({ payload, ...op }) => {
+    operations.map(async ({ payload, ...op }) => {
       const data = await ctx.vault.open<Action>(scope(a.tenant, id, op.id), payload)
       return { ...op, summary: summary(data) }
     }),
   )
-  const ai = await ctx.db.rows<
-    Conversation['ai'][number]
-  >(sql`select model,sum(latency_ms)::int as ms,sum(estimated_inr)::float as cost,count(*)::int as turns
-   from rescue.ai_usage where tenant=${a.tenant} and conversation=${id} group by model`)
-  const { mode, reminder, ...fieldsOnly } = item
   return {
-    item: { ...fieldsOnly, name: alias(id) },
-    messages: entries,
-    timeline: history,
+    item: { ...item, name: alias(id) },
+    messages: await messages(ctx, a.tenant, id, entries),
+    timeline: journal.reverse(),
     receipts,
-    ai,
-    remark: row.remark,
+    ai: usage,
+    remark,
     mode,
     hasReply: item.replied,
-    pending: row.snapshot.proposal ? summary(row.snapshot.proposal) : undefined,
-    focus: row.snapshot.focus,
+    pending: item.phase === 'review' && current.proposal ? summary(current.proposal) : undefined,
+    focus: current.focus,
     reminder,
-    operatorNeeded: row.phase === 'human' && !row.owner,
+    operatorNeeded: item.phase === 'human' && !item.owner,
   }
 }
 export async function chat(ctx: Connection, tenant: string, id: string): Promise<ChatState> {
-  const row = await load(ctx, id, { kind: 'chat', tenant })
-  const s = row.snapshot
+  const row = await ctx.db.one<
+    Pick<ChatState, 'brand' | 'awb' | 'phase' | 'reason' | 'owner' | 'version'> & {
+      policy?: Policy
+      state: string
+      transcript: SealedMessage[]
+    }
+  >(sql`
+   select s.brand,c.awb,c.phase,e.reason,c.owner is not null as owner,c.version,
+     p.policy,c.state,${transcript}
+   from ${join} left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
+   where c.tenant=${tenant} and c.id=${id} and exists(
+     select from rescue.tenants where id=c.tenant and kind='demo'
+   )`)
+  if (!row) throw new KnownError('NOT_FOUND', 404)
+  const s = await ctx.vault.open<State>(scope(tenant, id, 'state'), row.state)
+  const policy = policyFor(row.brand, row.policy)
   return {
     id,
     brand: row.brand,
     awb: '•••• ' + row.awb.slice(-4),
     language: s.lang,
-    languages: row.info.policy.languages,
-    allowed: row.info.policy.allowed,
+    languages: policy.languages,
+    allowed: policy.allowed,
     phase: row.phase,
     reason: row.reason,
-    owner: Boolean(row.owner),
-    messages: await messages(ctx, tenant, id),
+    owner: row.owner,
+    messages: await messages(ctx, tenant, id, row.transcript),
     dates: availableDates(Date.now()),
     version: row.version,
     slot: s.slot,
@@ -201,7 +248,7 @@ export async function chat(ctx: Connection, tenant: string, id: string): Promise
     focus: s.focus,
     field: s.field,
     address: s.address,
-    proposal: s.proposal?.kind,
+    proposal: row.phase === 'review' ? s.proposal?.kind : undefined,
   }
 }
 

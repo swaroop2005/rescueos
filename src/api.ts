@@ -117,8 +117,21 @@ export function useLive<T>(path: string | undefined, seconds: number) {
     return { ...result, data: undefined }
   return result
 }
-export const reloadDesk = () =>
-  cache.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/desk/') })
+// Signal only that something changed. Each tab rechecks its own authorised
+// queries and receives a 304 for unchanged cases. No IDs or content cross tabs.
+const changes =
+  typeof BroadcastChannel === 'function' ? new BroadcastChannel('rescueos') : undefined
+changes?.addEventListener('message', (e) => {
+  if (e.data === 'changed')
+    void cache.invalidateQueries({
+      predicate: (q) => /^\/(desk|chat)\//.test(String(q.queryKey[0])),
+      refetchType: document.hidden ? 'none' : 'active',
+    })
+})
+export function reloadDesk() {
+  changes?.postMessage('changed')
+  return cache.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/desk/') })
+}
 export const useProfile = () => useLive<Profile>('/desk/profile', 60)
 export const useMetrics = (filters: Record<string, number | string> = {}) =>
   useLive<Snapshot>(query('/desk/overview', filters), 45)

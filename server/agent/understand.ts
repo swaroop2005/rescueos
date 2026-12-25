@@ -157,7 +157,14 @@ export function interests(t: string) {
     /\b(?:cancel(?:led|lation)?|return(?: it)?|send (?:it )?back|take (?:it )?back|refuse|reject|rto|(?:no longer|do not|don't|dont|didn't|won't) (?:need|want|accept|take|receive)|not interested|no need|(?:nahi|nhi|nahin) (?:chahiye|chaiye|lena|lunga)|(?:chahiye|lena) nahi|wapas|vapas|vendam)\b|वापस ले|नहीं चाहिए|नही चाहिए|रद्द|திருப்பி அனுப்ப|ரத்து செய்ய|இனி வேண்டாம்|வேண்டாம்$/.test(
       t,
     )
+  // "Send" and "want" can refer to the payment link itself. Queue a second
+  // action only when there is independent evidence of an attempt.
+  const reattempt =
+    /\b(?:re[- ]?(?:deliver(?:y)?|schedule|attempt)|another (?:delivery )?attempt|deliver (?:it |this )?again|try (?:it )?again|come (?:over |back )?again|bring (?:the |my )?(?:order|parcel|it)|dobara (?:aana|aa|delivery)|phir (?:se )?(?:aana|delivery)|(?:and|then|aur) (?:please )?(?:come|deliver|bring|delivery|aana|aa jao))\b|दोबारा (?:आ|डिलीवरी|डिलिवरी)|फिर से (?:आ|डिलीवरी|डिलिवरी)|मुझे डिलीवरी|மீண்டும் (?:வர|வா|டெலிவரி)/u.test(
+      t,
+    )
   const wanted =
+    reattempt ||
     negativeReturn ||
     /\b(?:when (?:can|will|would)|how soon|what (?:time|slots?|dates?|days?)|still want|yes i want|i (?:do )?want (?:it|this|the (?:order|parcel))|yes deliver|please deliver|want delivery|haan chahiye|dobara|deliver again|redeliver|reschedule|reattempt|retry|send again|come again|try again|please come|bhej do|bhejo|aana|aa jao|bring it|collect it|chahiye|venum)\b|भेज|चाहिए|फिर से|दोबारा|फिर आ|வேண்டும்|வாருங்கள்|அனுப்புங்கள்|மீண்டும்/.test(
       t,
@@ -176,7 +183,7 @@ export function interests(t: string) {
     /\b(?:ad+d?r?ess|addr|building|apartment|flat|house|plot|pincode|pin(?: code)?|landmark|land mark|location|ghar ka|gali|pata)\b|पता|पिनकोड|मकान|लैंडमार्क|पिन कोड|घर नंबर|முகவரி|பின்கோடு|வீட்டு எண்|அடையாளம்/.test(
       t,
     )
-  return { negativeReturn, disputed, refuse, wanted, cod, prepaid, address }
+  return { negativeReturn, disputed, refuse, wanted, reattempt, cod, prepaid, address }
 }
 
 // All personal details are extracted locally. Use an allowlist for residual free

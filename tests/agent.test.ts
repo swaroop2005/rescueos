@@ -241,3 +241,55 @@ describe('safe outcomes', () => {
       expect(dueStep({ ...x, [field]: true }, 60 * 60000)).toBeNull()
   })
 })
+
+describe('AI boundaries', () => {
+  const model = async () => ({
+    provider: 'gemma' as const,
+    model: 'stub',
+    input: 1,
+    output: 1,
+    ms: 1,
+    observation: { goal: 'delivery' as const, day: 1, slot: 'evening' as const, ambiguous: false },
+  })
+  it.each(['morning please', 'tomorrow please', 'please reschedule'])(
+    'never infers missing calendar fields from the model · %s',
+    async (text) => {
+      const result = await decide(info, initial(info), text, {
+        now: monday,
+        serviceable: async () => true,
+        analyze: model,
+      })
+      expect(result.state.proposal).toBeUndefined()
+      expect(result.phase).toBe('active')
+    },
+  )
+  it('uses an unambiguous model interpretation to move a vague request forward', async () => {
+    const result = await decide(info, initial(info), 'I am back from travelling now', {
+      now: monday,
+      serviceable: async () => true,
+      analyze: model,
+    })
+    expect(result.event).toBe('Date needed')
+    expect(result.state.focus).toBe('delivery')
+    expect(result.execute).toBeUndefined()
+  })
+  it('does not invent a delivery after a payment request', async () => {
+    const result = await decide(info, initial(info), 'link bhej do please for UPI', {
+      now: monday,
+      serviceable: async () => true,
+      analyze: model,
+    })
+    expect(result.state.proposal?.kind).toBe('payment-mode')
+    expect(result.state.queue).toEqual([])
+  })
+  it('hands over an outstanding goal when policy no longer permits it', () => {
+    const decision = afterSuccess(
+      { ...initial(info), queue: ['delivery'], date: businessDate(monday, 1), slot: 'evening' },
+      { kind: 'payment-mode', payload: { mode: 'prepaid' } },
+      monday,
+      { ...policy, allowed: ['payment-mode'] },
+    )
+    expect(decision.phase).toBe('human')
+    expect(decision.state.proposal).toBeUndefined()
+  })
+})
