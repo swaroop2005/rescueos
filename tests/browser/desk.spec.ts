@@ -95,6 +95,15 @@ test('handset navigation, all 300 benchmark results and trace', async ({ page })
   await btn(page, 'Open navigation').click()
   await page.getByRole('link', { name: 'Agent lab' }).click()
   await expect(page.locator('.lab-table .pager')).toContainText('of 300')
+  const run = pick(page, 'Evaluation run')
+  await expect(run).toContainText('Hosted')
+  await run.click()
+  await page
+    .getByRole('option', { name: /Offline/ })
+    .first()
+    .click()
+  await expect(page.locator('.report-meta')).toContainText('Offline engine, simulated TMS')
+  await expect(page.locator('.lab-table .pager')).toContainText('of 300')
   await btn(page, 'Compare models').click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('23 / 24')
@@ -110,6 +119,34 @@ test('handset navigation, all 300 benchmark results and trace', async ({ page })
   await expect(page.getByRole('dialog').locator('.journal li').first()).toBeVisible()
   await btn(page, 'Close').click()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('demo shows a server-directed cooldown without retrying or losing selections', async ({
+  page,
+}) => {
+  let requests = 0
+  await page.route('**/api/desk/try', async (route) => {
+    requests++
+    await route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '3' },
+      json: { error: 'TOO_MANY_REQUESTS' },
+    })
+  })
+  await page.goto('/')
+  await btn(page, 'Try a rescue').click()
+  await btn(page, 'Address issue').click()
+  const choice = page
+    .getByRole('group', { name: 'Chat language' })
+    .getByRole('button', { name: 'தமிழ்' })
+  await choice.click()
+  await btn(page, 'Open customer chat').click()
+  await expect(page.getByRole('alert')).toContainText('demo limit')
+  await expect(page.getByRole('button', { name: /Retry in [1-3]s/ })).toBeDisabled()
+  await expect(btn(page, 'Open customer chat')).toBeEnabled({ timeout: 7500 })
+  await expect(choice).toHaveAttribute('aria-pressed', 'true')
+  await expect(btn(page, 'Address issue')).toHaveAttribute('aria-pressed', 'true')
+  expect(requests).toBe(1)
 })
 
 test.describe('Synthetic sandbox writes', () => {
@@ -231,6 +268,67 @@ test.describe('Synthetic sandbox writes', () => {
     await expect(btn(page, 'Take over')).toHaveCount(0)
   })
 
+  test('prior payment routes to a clear operator check with no TMS request', async ({ page }) => {
+    await trial(page, 'Cash unavailable')
+    await send(page, 'Can you send me a payment link?')
+    await expect(page.locator('.confirm-chat')).toBeVisible()
+    await send(page, 'Actually I already paid by UPI')
+    await expect(page.locator('.support-note')).toContainText('Waiting for the delivery team')
+    await expect(page.locator('.confirm-chat')).toHaveCount(0)
+    await btn(page, 'Back to desk').click()
+    const sidebar = page.locator('.case-sidebar')
+    await expect(sidebar).toContainText('Customer reports prior payment')
+    await expect(sidebar).toContainText('Check the brand’s payment record')
+    await expect(sidebar.locator('.proof')).toHaveCount(0)
+    await btn(page, 'Take over').click()
+    await expect(sidebar).toContainText('Customer reports prior payment')
+    await btn(page, 'Hand back').click()
+    await expect(sidebar).not.toContainText('Check the brand’s payment record')
+  })
+
+  test('STOP stays available while a previous message is delayed', async ({ page }) => {
+    await trial(page)
+    let held!: () => void
+    const wait = new Promise<void>((resolve) => {
+      held = resolve
+    })
+    let received!: () => void
+    const delayed = new Promise<void>((resolve) => {
+      received = resolve
+    })
+    await page.route('**/api/chat/*/messages', async (route) => {
+      if (route.request().postDataJSON().text === 'Can you try again?') {
+        received()
+        await wait
+      }
+      await route.continue()
+    })
+    await page.getByRole('textbox', { name: 'Customer message' }).fill('Can you try again?')
+    await btn(page, 'Send message').click()
+    await delayed
+    const lateReply = page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/messages') && r.request().postDataJSON().text === 'Can you try again?',
+    )
+    try {
+      await expect(btn(page, 'Stop messages')).toBeEnabled({ timeout: 2500 })
+      await btn(page, 'Stop messages').click()
+      await btn(page, 'STOP').click()
+      await expect(page.locator('.customer-end')).toContainText('Messages stopped', {
+        timeout: 80000,
+      })
+      await expect(
+        page.locator('.customer-log .mine').getByText('STOP', { exact: true }),
+      ).toHaveCount(1)
+    } finally {
+      held()
+    }
+    expect(await (await lateReply).json()).toEqual({ messages: [] })
+    await expect(page.locator('.customer-log')).not.toContainText('Can you try again?')
+    await btn(page, 'Back to desk').click()
+    await expect(page.locator('.case-sidebar .proof')).toHaveCount(1)
+    await expect(page.locator('.thread-foot')).toContainText('Opted out')
+  })
   test('mobile Hindi payment finishes with payment pending', async ({ page }) => {
     await page.setViewportSize({ width: 370, height: 800 })
     await trial(page, 'Cash unavailable', 'हिंदी')

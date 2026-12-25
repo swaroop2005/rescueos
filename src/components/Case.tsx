@@ -1,3 +1,4 @@
+import { guidance } from '../../shared/review'
 import { useState } from 'react'
 import {
   Bot,
@@ -226,6 +227,7 @@ function History({ c }: { c: Conversation }) {
 export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: boolean }) {
   const [tab, setTab] = useState<'Details' | 'Timeline'>(drawer ? 'Timeline' : 'Details')
   const x = c.item
+  const reason = x.phase === 'human' && !c.manualOnly ? guidance(c.timeline) : undefined
   const aiTotal = c.ai.reduce((v, t) => v + t.cost, 0)
   return (
     <>
@@ -263,6 +265,12 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
           <History c={c} />
         ) : (
           <>
+            {reason && (
+              <div className="pending manual">
+                <strong>{reason.label}</strong>
+                <p>{reason.advice}</p>
+              </div>
+            )}
             {x.disputed && (
               <div className="pending manual">
                 <strong>Customer disputes the report</strong>

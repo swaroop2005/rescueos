@@ -17,7 +17,10 @@ import { TmsError, awbPattern } from './tms/client'
 
 export const app = new Hono<{ Bindings: Env }>()
 app.onError((err, c) => {
-  if (err instanceof KnownError) return c.json({ error: err.code }, err.status)
+  if (err instanceof KnownError) {
+    if (err.retryMs) c.header('Retry-After', String(Math.ceil(err.retryMs / 1000)))
+    return c.json({ error: err.code }, err.status)
+  }
   if (err instanceof TmsError) {
     const code = err.status
     if (err.retryMs) c.header('Retry-After', String(Math.ceil(err.retryMs / 1000)))

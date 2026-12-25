@@ -8,6 +8,13 @@ RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A 
 
 [Architecture](docs/architecture.md) · [Test evidence](docs/verification.md) · [Deployment and rollback](docs/deployment.md) · [Research and references](docs/references.md)
 
+<p>
+  <a href="docs/demo/customer.png"><img alt="The customer changes morning to evening in Hindi and sees the revised booking before confirmation." width="25%" src="docs/demo/customer.png"></a>
+  <a href="docs/demo/desk.png"><img alt="The desk shows the exchange and a receipt with the approved evening window and one matching timeline entry." width="70%" src="docs/demo/desk.png"></a>
+</p>
+
+*One fictional order in the local rehearsal. The customer changes the time in Hindi. The operator can compare their approval with the final receipt. Select either image to enlarge it.*
+
 ## Try it in two minutes
 
 1. Open **Try a rescue**, choose **Unreachable** and **Hinglish**, then **Open customer chat**. No signup, API key or local model is needed. Use fictional details only.
@@ -16,13 +23,13 @@ RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A 
 4. Start a second case. Use **Open in new tab**, return to the desk and **Take over**. Send an operator reply and watch the customer tab. Hand control back, then send **STOP**.
 5. Try **Address issue** with the fictional address form and PIN `999999`. Correct just the PIN to `600020` and review before confirming. Hindi and Tamil use native script.
 
-The public workspace contains 2,000 synthetic reports and actual sandbox writes. A guest can operate on demo cases. A case becomes private to that guest and the owner once claimed. Counts include private cases, so a guest list can be smaller. **Brand settings** supports guest previews and owner-only edits. No real WhatsApp messages, phone calls, payments or customer outreach occur.
+The public workspace contains 2,000 synthetic reports and actual sandbox writes. A guest can operate on demo cases. A case becomes private to that guest and the owner once claimed. Some cases already have one reminder. A new trial continues a silent case without repeating outreach. Counts include private cases, so a guest list can be smaller. **Brand settings** supports guest previews and owner-only edits. No real WhatsApp messages, phone calls, payments or customer outreach occur.
 
 ## What to look for
 
 | Workspace | Question it answers |
 |---|---|
-| [Overview](https://rescueos.swaroopchandraponnada999.workers.dev) | How many cases received an opening, replied, reached a disposition or ended in a verified recovery action? **Pilot scorecard** separates inherited delay from new outreach. |
+| [Overview](https://rescueos.swaroopchandraponnada999.workers.dev) | How many cases received an opening, replied, reached a disposition or ended in a verified recovery action? **Pilot scorecard** separates inherited delay from new outreach and links to disputed courier reports. |
 | [Rescue inbox](https://rescueos.swaroopchandraponnada999.workers.dev/inbox) | Who needs a reply? Which proposal is current? Can a human pause automation and see the evidence? |
 | [Shipments](https://rescueos.swaroopchandraponnada999.workers.dev/shipments) | Which AWBs match a brand, issue, language, attempt or status? What did the courier report? |
 | [Agent lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) | How did each language and expected outcome perform? What was the model cost? Open a redacted scenario trace. |
@@ -77,7 +84,7 @@ Models **interpret** language. The coordinator owns consent, validation, schedul
 
 ## What passed
 
-The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51841484068) tested both hooks, all five write routes and a successful write with its reply deliberately dropped. The hosted and offline replays each matched 300 of 300 supplied outcomes. The hosted run continued through two unavailable inferences. [Verification notes](docs/verification.md) distinguish simulated results, synthetic live checks and delivery metrics the sandbox cannot establish.
+The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51841484068) tested both hooks, all five write routes and a successful write with its reply deliberately dropped. The hosted and offline replays each matched 300 of 300 supplied outcomes. The latest hosted run at [a367b6c](https://github.com/swaroop2005/rescueos/tree/a367b6c) used 152 Gemma replies and two Qwen replies. [Verification notes](docs/verification.md) distinguish simulated results, synthetic live checks and delivery metrics the sandbox cannot establish.
 
 ## Run it locally
 
@@ -88,7 +95,7 @@ npm ci
 npm run dev
 ```
 
-Visit [the local rehearsal](http://127.0.0.1:5173). It creates a disposable, socket-only database, applies the same migrations, and seeds 100 invented cases. Outbound TMS calls use a local simulator, hosted models are offline, and Agent lab starts without imported reports. No account, credentials or production database are needed. Stop with Ctrl+C to remove the rehearsal cluster.
+Visit [the local rehearsal](http://127.0.0.1:5173). It creates a disposable, socket-only database, applies the same migrations, and seeds 100 invented cases. Outbound TMS calls use a local simulator, hosted models are offline, and Agent lab starts without imported reports. No account, credentials or production database are needed. Stop with Ctrl+C to remove the rehearsal cluster. Restart the rehearsal after a server code change. Vite refreshes browser code automatically.
 
 ```sh
 npm run build
@@ -110,4 +117,4 @@ npx playwright install chromium --only-shell
 npm run e2e
 ```
 
-Set `SYNTHETIC_WRITES=1` for additional interactive browser tests. The default browser suite reads demo data, tests guest access and simulates a missing lazy-loaded asset. The manual [GitHub workflow](.github/workflows/verify.yml) needs no deployment secrets.
+Set `SYNTHETIC_WRITES=1` for additional interactive browser tests. The default browser suite reads demo data, tests guest access and simulates a missing asset and a server cooldown. Run the write suite by itself, since the demo allows 10 new trials per network per minute. The manual [GitHub workflow](.github/workflows/verify.yml) needs no deployment secrets.

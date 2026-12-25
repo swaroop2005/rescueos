@@ -2,9 +2,10 @@
 // Describing one is never permission for a prepaid request or a return.
 // Use only safe labels on the timeline. Keep the claim separate from evidence.
 import type { Lang } from '../../shared/interpret'
+import type { ReviewReason } from '../../shared/review'
 import { say, transfer } from './copy'
 
-export function mismatch(t: string) {
+export function mismatch(t: string): ReviewReason | undefined {
   if (
     /\b(?:wrong (?:phone |mobile |contact )?number|wrong person|not my (?:phone )?number|galat (?:number|no))\b|गलत (?:नंबर|नम्बर)|தவறான (?:எண்|நபர்)/u.test(
       t,

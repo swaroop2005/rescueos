@@ -69,7 +69,8 @@ export default function Lab() {
               label="Evaluation run"
               options={reports.data!.map((v) => ({
                 value: v.id,
-                label: (v.mode === 'hosted' ? 'Hosted AI' : 'Offline') + ' · ' + stamp(v.at),
+                label:
+                  (v.mode === 'hosted' ? 'Hosted' : 'Offline') + ' · ' + v.revision.slice(0, 7),
               }))}
               value={r.id}
               onChange={(id) => {
@@ -157,9 +158,9 @@ export default function Lab() {
                   ? 'Hosted models, simulated TMS'
                   : 'Offline engine, simulated TMS'}
               </b>{' '}
-              · Fixed clock on 21 Dec 2026. Includes duplicate scenarios and silence. The pack was
-              inspected during design. These scores measure the supplied scenarios. Actual delivery
-              success needs courier data. <span className="mono">Rev {r.revision.slice(0, 7)}</span>
+              · Imported {stamp(r.at)} IST · Fixed clock on 21 Dec 2026. The set includes repeats
+              and silent chats. We reviewed it during design. Accuracy measures the supplied
+              scenarios. Delivery success needs courier scans.
             </p>
           </div>
           <div className="lab-chart-grid">

@@ -25,6 +25,7 @@ export class RequestError extends Error {
   constructor(
     public code: string,
     public status: number,
+    public retrySeconds = 0,
   ) {
     super(friendly[code] || 'The service is temporarily unavailable. Please try again.')
   }
@@ -74,7 +75,14 @@ export async function request<T>(
   })
   if (r.status === 304 && tag && previous) return previous
   const json = await r.json().catch(() => null)
-  if (!r.ok || !json) throw new RequestError(json?.error ?? 'NETWORK', r.status)
+  if (!r.ok || !json) {
+    const seconds = Number(r.headers.get('Retry-After'))
+    throw new RequestError(
+      json?.error ?? 'NETWORK',
+      r.status,
+      Number.isFinite(seconds) ? Math.ceil(seconds) : 0,
+    )
+  }
   const revision = r.headers.get('ETag')
   if (revision && typeof json === 'object' && !Array.isArray(json)) json.etag = revision
   return json as T

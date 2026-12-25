@@ -786,3 +786,39 @@ it('stops contact immediately when the TMS throttles an opt-out and safely syncs
   expect(after.item.phase).toBe('opted_out')
   expect(await tick(ctx)).toMatchObject({ recovery: 0 })
 })
+
+it('gives a bounded retry time on the demo and accepts only authenticated STOP during a chat pause', async () => {
+  const id = await testCase('X-PRIORITY-STOP')
+  const link = await invite(ctx, guest, id)
+  const session = await redeem(ctx, id, link.token)
+  const pause = async (area: string) =>
+    reserve(ctx.db, await ctx.vault.digest('limit:' + area, 'local'), 10, 12000)
+  const profile = await http('/desk/profile')
+  const cookie = profile.headers.get('set-cookie')!.split(';')[0]!
+  await pause('samples')
+  const blocked = await http('/desk/try', {
+    method: 'POST',
+    headers: { cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'CUSTOMER_NOT_REACHABLE', language: 'en' }),
+  })
+  expect(blocked.status).toBe(429)
+  expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0)
+  expect(Number(blocked.headers.get('Retry-After'))).toBeLessThanOrEqual(12)
+  await pause('chat')
+  const request = (text: string, authorized = true) =>
+    http('/chat/' + id + '/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authorized ? { cookie: 'rescue-chat=' + session } : {}),
+      },
+      body: JSON.stringify({ text, nonce: secret() }),
+    })
+  expect((await request('reschedule tomorrow')).status).toBe(429)
+  expect((await request('STOP', false)).status).toBe(403)
+  expect((await info(id)).item.phase).toBe('waiting')
+  expect((await request('STOP')).status).toBe(200)
+  const final = await info(id)
+  expect(final.item.phase).toBe('opted_out')
+  expect(final.receipts[0]?.status).toBe('verified')
+})

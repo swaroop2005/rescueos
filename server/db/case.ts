@@ -13,6 +13,7 @@ export class KnownError extends Error {
   constructor(
     public code: string,
     public status: 400 | 403 | 404 | 409 | 410 | 429 | 503,
+    public retryMs = 0,
   ) {
     super(code)
   }

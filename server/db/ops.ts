@@ -185,5 +185,6 @@ export async function changePolicy(ctx: Connection, a: Desk, brand: string, poli
 }
 export async function cap(ctx: Connection, ip: string, area: string, limit: number) {
   const bucket = await ctx.vault.digest('limit:' + area, ip)
-  if ((await reserve(ctx.db, bucket, limit)) > 0) throw new KnownError('TOO_MANY_REQUESTS', 429)
+  const retryMs = await reserve(ctx.db, bucket, limit)
+  if (retryMs > 0) throw new KnownError('TOO_MANY_REQUESTS', 429, retryMs)
 }

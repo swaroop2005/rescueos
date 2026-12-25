@@ -36,6 +36,7 @@ import {
   notifyError,
   openCase,
   request,
+  RequestError,
   useDebounce,
   useList,
   useLocation,
@@ -544,6 +545,20 @@ function TryRescue({ onClose, launch }: { onClose: () => void; launch: (v: LinkR
   const [reason, set] = useState<Reason>('CUSTOMER_NOT_REACHABLE')
   const [language, choose] = useState<Lang>('en')
   const [busy, waiting] = useState(false)
+  const [retryAt, setRetryAt] = useState(0)
+  const [remaining, setRemaining] = useState(0)
+  const [issue, setIssue] = useState('')
+  useEffect(() => {
+    if (!retryAt) return
+    const update = () => {
+      const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+      setRemaining(seconds)
+      if (!seconds) setRetryAt(0)
+    }
+    update()
+    const timer = window.setInterval(update, 500)
+    return () => window.clearInterval(timer)
+  }, [retryAt])
   return (
     <Modal
       open
@@ -572,29 +587,46 @@ function TryRescue({ onClose, launch }: { onClose: () => void; launch: (v: LinkR
           ))}
         </div>
         <p className="note">
-          Use fictional details only. A confirmed action updates a test shipment.
+          Use fictional details only. You’ll join a chat that may already have a reminder.
+          Confirming a change updates a test shipment.
           {language === 'hinglish'
             ? ' We’ll request Hinglish in chat if the original message is in another language.'
             : ''}
         </p>
+        {(remaining > 0 || issue) && (
+          <p className="note retry-note" role="alert">
+            {remaining
+              ? 'This network has reached the demo limit. Your choices are saved here.'
+              : issue}
+          </p>
+        )}
         <Button
           variant="primary"
           className="w-full"
+          disabled={remaining > 0}
           busy={busy}
           onClick={async () => {
             try {
               waiting(true)
+              setIssue('')
               const r = await request<LinkReply>('/desk/try', { reason, language })
               launch(r)
             } catch (e) {
-              notifyError(e)
+              if (e instanceof RequestError && e.status === 429) {
+                setRetryAt(Date.now() + 1000 * Math.max(1, e.retrySeconds || 60))
+              } else
+                setIssue(
+                  e instanceof RequestError
+                    ? e.message
+                    : 'Couldn’t open a chat. Check your connection and try again.',
+                )
             } finally {
               waiting(false)
             }
           }}
         >
           <MessageSquarePlus />
-          Open customer chat
+          {remaining ? `Retry in ${remaining}s` : 'Open customer chat'}
         </Button>
       </div>
     </Modal>

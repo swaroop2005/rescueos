@@ -21,6 +21,7 @@ import { policySchema, brands } from './agent/policy'
 import { reasons, type Reason } from '../shared/domain'
 import { langs } from '../shared/interpret'
 import { turn } from './service'
+import { isOptOut } from './agent/understand'
 
 type Bindings = { Bindings: Env }
 type Web = HonoContext<Bindings>
@@ -161,7 +162,6 @@ async function customer<T>(
       .open<{ tenant: string; id: string; exp: number }>('chat-session', token)
       .catch(() => null)
     if (!user || user.id !== id || user.exp < Date.now()) throw new KnownError('LINK_EXPIRED', 410)
-    if (c.req.method === 'POST') await cap(ctx, ip(c), 'chat', 36)
     return task(ctx, user.tenant, id)
   })
 }
@@ -180,9 +180,12 @@ deskApi.post('/chat/:id/messages', async (c) => {
     })
     .parse(await c.req.json())
   return c.json(
-    await customer(c, (ctx, tenant, id) =>
-      turn(ctx, id, { kind: 'chat', tenant }, text, nonce, version),
-    ),
+    await customer(c, async (ctx, tenant, id) => {
+      // A legitimate opt-out must still work when another chat on the
+      // same network has used the shared allowance. Access is checked above.
+      if (!isOptOut(text)) await cap(ctx, ip(c), 'chat', 36)
+      return turn(ctx, id, { kind: 'chat', tenant }, text, nonce, version)
+    }),
   )
 })
 // Owner can run a controlled role-play on an isolated synthetic shipment. This

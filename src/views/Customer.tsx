@@ -318,7 +318,8 @@ function Room({ id }: { id: string }) {
   const x = data.data
   const [text, draft] = useState('')
   const [view, open] = useState<Part>(null)
-  const [sending, setPending] = useState<Message>()
+  const [sending, setPending] = useState<Message & { version: number }>()
+  const latest = useRef<string>('')
   const scroll = useRef<HTMLDivElement>(null)
   const l = x?.language ?? 'en'
   const ready = Boolean(x)
@@ -339,24 +340,38 @@ function Room({ id }: { id: string }) {
   const human = x.phase === 'human' || x.owner
   const send: Send = async (raw) => {
     const value = raw.trim()
-    if (sending || !value) return
+    // A slow address lookup or model request must never lock the customer
+    // out of STOP. Older completions cannot replace the new draft or state.
+    if (!value || (sending && (value !== 'STOP' || sending.text === 'STOP'))) return
     const nonce = crypto.randomUUID()
-    setPending({ id: nonce, text: value, sender: 'customer', at: new Date().toISOString() })
+    latest.current = nonce
+    setPending({
+      id: nonce,
+      version: x.version,
+      text: value,
+      sender: 'customer',
+      at: new Date().toISOString(),
+    })
     draft('')
     try {
       await request('/chat/' + id + '/messages', { text: value, nonce, version: x.version })
+      if (latest.current !== nonce) return
       await data.refetch()
       void reloadDesk()
     } catch (e) {
+      if (latest.current !== nonce) return
       notifyError(e)
       draft(value)
       await data.refetch()
     } finally {
-      setPending(undefined)
+      if (latest.current === nonce) setPending(undefined)
     }
   }
+  const stopping = sending?.text === 'STOP'
   const visible =
-    sending && x.messages.at(-1)?.text !== sending.text ? [...x.messages, sending] : x.messages
+    sending && sending.version === x.version && x.phase !== 'opted_out'
+      ? [...x.messages, sending]
+      : x.messages
   return (
     <div className="chat-app" lang={l === 'hinglish' ? 'hi-Latn' : l}>
       <div className="customer-head">
@@ -402,7 +417,7 @@ function Room({ id }: { id: string }) {
             'சோதனை · கற்பனை விவரங்கள் மட்டும்',
           )}
         </div>
-        <ChatLog messages={visible} typing={Boolean(sending) && !human} customer />
+        <ChatLog messages={visible} typing={Boolean(sending) && !human && !terminal} customer />
       </div>
       {terminal ? (
         <div className="customer-end">
@@ -411,7 +426,7 @@ function Room({ id }: { id: string }) {
             ? say(l, 'Messages stopped', 'Messages band hain', 'संदेश बंद हैं', 'செய்திகள் நிறுத்தப்பட்டன')
             : say(l, 'Conversation closed', 'Chat band hai', 'चैट समाप्त हुई', 'உரையாடல் முடிந்தது')}
           {x.phase !== 'opted_out' && (
-            <button className="stop-option" disabled={!!sending} onClick={() => open('stop')}>
+            <button className="stop-option" disabled={stopping} onClick={() => open('stop')}>
               {say(l, 'Stop messages', 'Messages band karein', 'संदेश बंद करें', 'செய்திகளை நிறுத்து')}
             </button>
           )}
@@ -476,7 +491,7 @@ function Room({ id }: { id: string }) {
               <SendHorizontal />
             </button>
           </form>
-          <button className="stop-option" disabled={!!sending} onClick={() => open('stop')}>
+          <button className="stop-option" disabled={stopping} onClick={() => open('stop')}>
             {say(l, 'Stop messages', 'Messages band karein', 'संदेश बंद करें', 'செய்திகளை நிறுத்து')}
           </button>
         </div>

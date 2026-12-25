@@ -89,6 +89,7 @@ h3{font-size:14px}
 .guide>div{display:flex;gap:12px;font-size:13px;color:var(--muted);line-height:1.65}
 .guide>div>svg{color:var(--teal);width:21px}
 .guide b{display:block;color:var(--ink);font-size:14px}
+.retry-note{padding:10px 12px;border:1px solid #ffdfbc;background:#fff6ec;border-radius:8px;color:#854115}
 .guide .note{padding:12px;background:#f5f8fb;border-radius:9px;margin:0}
 .choices{gap:7px}
 .choices button{display:flex;gap:10px;align-items:center;min-height:45px;padding:10px 14px;background:white;border:1px solid var(--line);border-radius:9px;font-weight:550;font-size:13px}
