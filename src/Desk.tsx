@@ -164,7 +164,11 @@ export default function Desk() {
           </span>
           <div>
             <strong>Dellivery</strong>
-            <span>Sandbox workspace</span>
+            <span>
+              {import.meta.env.DEV && import.meta.env.VITE_SIMULATION
+                ? 'Local simulation'
+                : 'Sandbox workspace'}
+            </span>
           </div>
         </div>
       </div>
@@ -201,7 +205,15 @@ export default function Desk() {
           <div className="top-actions">
             <button className={cn('live-dot', !fresh && 'stale')} onClick={() => show('sync')}>
               <i />
-              <span>{fresh ? 'TMS connected' : last ? 'Sync delayed' : 'Connecting'}</span>
+              <span>
+                {import.meta.env.DEV && import.meta.env.VITE_SIMULATION
+                  ? 'Simulated TMS'
+                  : fresh
+                    ? 'TMS connected'
+                    : last
+                      ? 'Sync delayed'
+                      : 'Connecting'}
+              </span>
             </button>
             <span className="bar-sep" />
             <Button

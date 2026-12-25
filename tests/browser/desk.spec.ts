@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const pick = (page: Page, label: string) => page.getByRole('combobox', { name: label, exact: true })
@@ -6,10 +7,21 @@ const choose = async (page: Page, key: string, label: string) => {
   await pick(page, key).click()
   await page.getByRole('option', { name: label, exact: true }).click()
 }
-async function trial(page: Page, reason = 'Unreachable') {
+async function accessibility(page: Page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  expect(violations.map((v) => v.id)).toEqual([])
+}
+
+async function trial(page: Page, reason = 'Unreachable', language = 'English') {
   await page.goto('/')
   await btn(page, 'Try a rescue').click()
   await btn(page, reason).click()
+  await page
+    .getByRole('group', { name: 'Chat language' })
+    .getByRole('button', { name: language, exact: true })
+    .click()
   await btn(page, 'Open customer chat').click()
   await expect(page.locator('.customer-body')).toBeVisible()
 }
@@ -24,6 +36,20 @@ async function send(page: Page, value: string) {
   expect((await res).ok()).toBeTruthy()
   await expect(page.locator('.typing-bubble')).toHaveCount(0)
 }
+
+test('retries a missing lazy chunk once after a deployment', async ({ page }) => {
+  let failures = 0
+  await page.route(/\/assets\/Desk-[^/]+\.js$/, async (route) => {
+    if (!failures) {
+      failures++
+      await route.abort('failed')
+    } else await route.continue()
+  })
+  await page.goto('/')
+  await expect(page.locator('.stat')).toHaveCount(4)
+  expect(failures).toBe(1)
+  await accessibility(page)
+})
 
 test('brand, issue and status filter, shipment drawer, private role limits', async ({ page }) => {
   await page.goto('/')
@@ -148,6 +174,64 @@ test.describe('Synthetic sandbox writes', () => {
     })
     await expect(page.locator('.thread-foot')).toContainText('Opted out')
     await expect(btn(page, 'Take over')).toHaveCount(0)
+  })
+
+  test('mobile Hindi payment finishes with payment pending', async ({ page }) => {
+    await page.setViewportSize({ width: 370, height: 800 })
+    await trial(page, 'Cash unavailable', 'हिंदी')
+    await btn(page, 'ऑनलाइन भुगतान').click()
+    await btn(page, 'हाँ, पुष्टि करें').click()
+    await expect(page.locator('.customer-end')).toContainText('चैट समाप्त हुई', { timeout: 80000 })
+    await expect(page.locator('.customer-log .bubble p').last()).toContainText('भुगतान अभी बाकी')
+    await accessibility(page)
+  })
+  test('Tamil address review, serviceability, editable landmark and verified receipt', async ({
+    page,
+  }) => {
+    await trial(page, 'Address issue', 'தமிழ்')
+    const form = page.locator('.chat-edit')
+    await btn(page, 'முகவரி மாற்று').click()
+    const fields = form.locator('input')
+    for (const [i, text] of ['Flat 3B, Fiction Street', 'Library', 'Chennai', '999999'].entries())
+      await fields.nth(i).fill(text)
+    await form.getByRole('button', { name: 'உரையாடலில் சரிபார்' }).click()
+    await expect(page.locator('.customer-log .bubble p').last()).toContainText('சேவை இல்லை')
+    await send(page, '600020')
+    await expect(page.locator('.confirm-chat')).toBeVisible()
+    await btn(page, 'மாற்று').click()
+    await expect(fields.nth(3)).toHaveValue('600020')
+    await fields.nth(1).fill('Example school')
+    await form.getByRole('button', { name: 'உரையாடலில் சரிபார்' }).click()
+    await expect(page.locator('.customer-log .bubble p').last()).toContainText('Example school')
+    await page.locator('.confirm-chat').click()
+    await expect(page.locator('.customer-end')).toContainText('உரையாடல் முடிந்தது', {
+      timeout: 80000,
+    })
+    await btn(page, 'Back to desk').click()
+    await expect(page.locator('.case-sidebar .proof')).toContainText('Verified receipt')
+    await expect(page.locator('.case-sidebar .pending')).toHaveCount(0)
+    await accessibility(page)
+  })
+  test('courier refusal is revisable and a confirmed return stays out of recoveries', async ({
+    page,
+  }) => {
+    await trial(page, 'Refused')
+    await send(page, 'I never ordered this')
+    await expect(page.locator('.confirm-chat')).toBeVisible()
+    await btn(page, 'Change').click()
+    await expect(page.locator('.confirm-chat')).toHaveCount(0)
+    await send(page, 'Please return it to the seller')
+    await page.locator('.confirm-chat').click()
+    await expect(page.locator('.customer-end')).toBeVisible({ timeout: 80000 })
+    await btn(page, 'Back to desk').click()
+    await expect(page.locator('.case-sidebar .proof')).toContainText('Verified receipt')
+    const id = new URL(page.url()).pathname.split('/').at(-1)
+    const read = await page.request.get('/api/desk/cases/' + id)
+    const data = await read.json()
+    expect(data.item.outcome).toBe('rto')
+    expect(data.receipts).toHaveLength(1)
+    const filter = await page.request.get('/api/desk/cases?phase=rescued&search=' + data.item.awb)
+    expect((await filter.json()).total).toBe(0)
   })
 
   test('phone chat switches to Hindi and recognises a native-script opt-out', async ({ page }) => {

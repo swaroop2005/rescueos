@@ -40,7 +40,11 @@ export function transport() {
       return Response.json({ data, page: 1, per_page: 50, next_page: null, total: data.length })
     }
     if (path.startsWith('pincodes/'))
-      return Response.json({ pincode: path.split('/')[1], valid: true, serviceable: true })
+      return Response.json({
+        pincode: path.split('/')[1],
+        valid: true,
+        serviceable: !path.endsWith('/999999'),
+      })
     const [area, awb, action] = path.split('/')
     if (area !== 'shipments' || !awb) return Response.json({}, { status: 404 })
     const ship: Shipment = shipments.get(awb) ?? {

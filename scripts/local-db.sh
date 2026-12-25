@@ -18,5 +18,8 @@ for file in migrations/*.sql ; do
   "$pgbin/psql" -Xq -v ON_ERROR_STOP=1 -f "$file"
 done
 export PGUSER=rescue_runtime RESCUE_LOCAL_DB=1
-node_modules/.bin/vitest run --config tests/postgres.config.ts
-
+case "${1:-test}" in
+  test) node_modules/.bin/vitest run --config tests/postgres.config.ts ;;
+  dev) node_modules/.bin/tsx scripts/dev.ts ;;
+  *) echo 'Choose test or dev.' >&2; exit 1 ;;
+esac

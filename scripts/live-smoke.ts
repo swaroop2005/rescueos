@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert'
 import { TmsClient, origin } from '../server/tms/client'
 import { allowedDate, businessDate } from '../server/agent/time'
-import type { Ndr } from '../server/tms/types'
+import type { Ndr, Shipment } from '../server/tms/types'
 
 const url = process.argv[2] ?? ''
 if (!url || !(new URL(url).protocol === 'https:' || new URL(url).hostname === 'localhost'))
@@ -22,13 +22,92 @@ async function json<T>(path: string, body: unknown, key?: string) {
   if (!r.ok) throw new Error('HTTP ' + r.status)
   return r.json() as Promise<T>
 }
-const createCase = (key: string, language: string) =>
+const createCase = (
+  key: string,
+  language: string,
+  reason: Ndr['reason_code'] = 'CUSTOMER_NOT_REACHABLE',
+) =>
   json<Ndr>(
     origin + '/v1/sandbox/ndr',
-    { reason_code: 'CUSTOMER_NOT_REACHABLE', language, customer_name: 'Test recipient' },
+    { reason_code: reason, language, customer_name: 'Test recipient' },
     key,
   )
 type Turn = { messages: { text: string }[] }
+// All cases use fictional data. Sandbox-created shipments can share a phone
+// within a tenant, so run STOP last, then check the response to another turn.
+async function otherOutcomes(base: string) {
+  const { api_key: key } = await json<{ api_key: string }>(origin + '/v1/sandbox/tenants', {
+    name: 'RescueOS multilingual smoke',
+  })
+  const tms = new TmsClient(key, { reserve: async () => 0 })
+  async function open(language: string, reason: Ndr['reason_code'], script: RegExp) {
+    const { awb } = await createCase(key, language, reason)
+    const r = await json<Turn & { conversation_id: string }>(base, { awb, tms_api_key: key })
+    assert(script.test(r.messages[0]?.text ?? ''), 'Wrong opening script')
+    const send = async (text: string) => {
+      const out = await json<Turn>(base + '/' + r.conversation_id + '/messages', { text })
+      return out.messages.map((m) => m.text).join(' ')
+    }
+    const read = () => tms.shipment(awb)
+    // The public demo must never expose an evaluator's message history.
+    const desk = await fetch(new URL('/api/desk/cases/' + r.conversation_id, base), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    })
+    assert(desk.status === 404, 'Evaluator visible on demo desk')
+    await desk.body?.cancel()
+    return { send, read }
+  }
+  const verify = (s: Shipment, event: string, count = 1) =>
+    assert(s.timeline.filter((e) => e.event === event).length === count, 'Unexpected TMS timeline')
+  const addr = await open('ta', 'ADDRESS_ISSUE', /[\u0b80-\u0bff]/)
+  const blocked = await addr.send(
+    'முகவரி தவறு. Flat 62, Demo Road, Test school அருகில், பின்கோடு 999999',
+  )
+  assert(blocked.includes('சேவை இல்லை'), 'Expected serviceability rejection')
+  const review = await addr.send('மன்னிக்கவும், 600020')
+  assert(review.includes('600020') && review.includes('Test school'), 'Incomplete update')
+  verify(await addr.read(), 'ADDRESS_UPDATED', 0)
+  await addr.send('ஆம், சரி')
+  const updated = await addr.read()
+  verify(updated, 'ADDRESS_UPDATED')
+  assert(
+    updated.address.pincode === '600020' && updated.address.landmark === 'Test school',
+    'Wrong address',
+  )
+  console.log(
+    'PASS · Tamil address correction, unserviceable PIN rejected, replacement checked and verified',
+  )
+  const pay = await open('hi', 'COD_NOT_READY', /[\u0900-\u097f]/)
+  await pay.send('ऑनलाइन भुगतान चाहिए')
+  verify(await pay.read(), 'PAYMENT_LINK_SENT', 0)
+  const result = await pay.send('हाँ, सही है')
+  assert(result.includes('बाकी') && !result.includes('तारीख'), 'Payment disposition')
+  const pending = await pay.read()
+  verify(pending, 'PAYMENT_LINK_SENT')
+  assert(pending.payment_mode === 'PREPAID_PENDING', 'Payment must be pending')
+  console.log('PASS · Hindi prepaid switch, pending payment, no extra delivery request')
+  const back = await open('en', 'CUSTOMER_REFUSED', /refusal|order/i)
+  await back.send("I didn't order this. Please send it back.")
+  verify(await back.read(), 'RTO_CONFIRMED', 0)
+  await back.send('Yes, correct')
+  verify(await back.read(), 'RTO_CONFIRMED')
+  console.log('PASS · English refusal, explicit consent and one confirmed return')
+  const stop = await open('en', 'CUSTOMER_NOT_REACHABLE', /reach|attempt/i)
+  const opt = await stop.send('STOP')
+  assert(
+    opt.includes('opted out') &&
+      !(await stop.send('Try again tomorrow')) &&
+      !(await stop.send('STOP')),
+    'Opt out failed',
+  )
+  const last = await stop.read()
+  assert(last.opted_out, 'Contact not withdrawn')
+  verify(last, 'CUSTOMER_OPTED_OUT')
+  console.log(
+    'PASS · opt-out synced once, subsequent silence and eval isolation from the public desk',
+  )
+}
 async function main() {
   const root = await fetch(url, { headers, signal: AbortSignal.timeout(10000) })
   assert(root.ok && root.headers.get('Content-Type')?.includes('text/html'), 'UI unavailable')
@@ -99,6 +178,7 @@ async function main() {
   console.log(
     'PASS · real sandbox with a deliberately discarded successful response in the TMS client',
   )
+  if (process.argv.includes('--all')) await otherOutcomes(base)
 }
 main().catch((e) => {
   // Error text from arbitrary upstream services can include real data.

@@ -8,7 +8,8 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "bash scripts/local-db.sh dev",
+    "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "check": "tsc --noEmit",
@@ -17,10 +18,11 @@
     "format": "prettier --write src server mcp/*.ts tests evaluation scripts",
     "evaluate": "tsx evaluation/run.ts",
     "smoke": "tsx scripts/live-smoke.ts",
+    "verify:scheduler": "tsx scripts/check-scheduler.ts",
     "scan": "node scripts/scan.mjs",
     "report": "tsx evaluation/report.ts",
     "e2e": "playwright test",
-    "test:db": "bash scripts/test-db.sh"
+    "test:db": "bash scripts/local-db.sh test"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",
@@ -46,6 +48,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@cloudflare/workers-types": "^5.20261223.1",
+    "@hono/node-server": "^2.2.0",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.20.8",

@@ -35,10 +35,12 @@ jobs:
           npm run test:db
       - name: Fresh tenant and lost-response smoke
         if: inputs.live
-        run: npm run smoke -- "$RESCUE_URL"
+        run: npm run smoke -- "$RESCUE_URL" --all
+      - name: Check real scheduler tick and silent case handoff
+        if: inputs.live
+        run: npm run verify:scheduler -- "$RESCUE_URL"
       - name: Desktop and phone browser checks
         if: inputs.live
         run: |
           npx playwright install --with-deps chromium --only-shell
           npm run e2e
-
