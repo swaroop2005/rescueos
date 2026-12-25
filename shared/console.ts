@@ -68,6 +68,7 @@ export interface ListResponse {
   limit: number
 }
 export interface Snapshot {
+  privateCount: number
   total: number
   contacted: number
   replied: number

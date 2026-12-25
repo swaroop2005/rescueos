@@ -137,7 +137,11 @@ it('uses single-use invitations, private guest access, approvals and immutable e
   await expect(
     ctx.db.rows(sql`delete from rescue.timeline_events where conversation=${id}`),
   ).rejects.toMatchObject({ code: '42501' })
-  expect((await snapshot(ctx, guest, { brand: '', days: 0 })).positive).toBe(1)
+  const own = await snapshot(ctx, guest, { brand: '', days: 0 })
+  const publicStats = await snapshot(ctx, operator, { brand: '', days: 0 })
+  expect(own.positive).toBe(1)
+  expect(publicStats.privateCount).toBe(1)
+  expect(publicStats.total).toBe(own.total)
   expect((await list(ctx, operator, listQuery.parse({ search: 'X-PRIVATE' }))).items).toHaveLength(
     0,
   )

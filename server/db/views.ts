@@ -56,6 +56,7 @@ const join = sql`rescue.conversations c join rescue.shipments s using(tenant,awb
 const within = (days: number) =>
   days ? sql`e.failed_at>=now()-${days}*interval '1 day'` : sql`true`
 const statuses: Record<string, ReturnType<typeof sql>> = {
+  all: sql`true`,
   attention: sql`c.phase='human' and c.owner is null`,
   active: sql`c.phase in ('active','review','syncing')`,
   open: sql`c.phase not in ('closed','resolved','opted_out')`,
@@ -209,10 +210,11 @@ export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand
  with cohort as (
   select c.id,c.awb,c.tenant,c.phase,c.outcome,c.replied_at,c.owner,c.resolved_at,c.opened_at,
     e.failed_at,e.reason,e.attempt,
+    ${visible(a)} as accessible,
     c.outcome is distinct from 'suppressed' as contacted,
     c.phase='resolved' and c.outcome in ('reattempt','address','payment-mode') and
      exists(select from rescue.actions x where x.tenant=c.tenant and x.conversation=c.id and x.status='verified' and x.kind=c.outcome) as positive
-  from ${join} where c.tenant=${a.tenant} and ${visible(a)} and ${within(f.days)}
+  from ${join} where c.tenant=${a.tenant} and ${within(f.days)}
     ${f.brand ? sql`and s.brand=${f.brand}` : sql``}
  ), history as (
   select to_char(date_bin(${f.days === 1 ? '1 hour' : '6 hours'}::interval,failed_at at time zone 'Asia/Kolkata',timestamp '2026-01-01'),'YYYY-MM-DD HH24') as day,
@@ -230,7 +232,8 @@ export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand
     round(100.0*count(distinct awb) filter(where positive)/nullif(count(distinct awb) filter(where contacted),0),2)::float rate,
     (percentile_cont(0.5) within group(order by extract(epoch from resolved_at-failed_at)) filter(where contacted))::float median,
     (percentile_cont(0.5) within group(order by extract(epoch from resolved_at-opened_at)) filter(where contacted))::float "deskMedian",
-    count(*) filter(where phase='human' and owner is null)::int urgent,
+    count(*) filter(where not accessible)::int as "privateCount",
+    count(*) filter(where phase='human' and owner is null and accessible)::int urgent,
     count(*) filter(where phase='waiting')::int awaiting,count(*) filter(where resolved_at is null)::int open
     from cohort
  )

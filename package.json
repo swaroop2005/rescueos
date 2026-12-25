@@ -18,7 +18,9 @@
     "evaluate": "tsx evaluation/run.ts",
     "smoke": "tsx scripts/live-smoke.ts",
     "scan": "node scripts/scan.mjs",
-    "report": "tsx evaluation/report.ts"
+    "report": "tsx evaluation/report.ts",
+    "e2e": "playwright test",
+    "test:db": "bash scripts/test-db.sh"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",
