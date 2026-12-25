@@ -1,6 +1,7 @@
+import { readAddressForm } from '../../shared/address-form'
 import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/domain'
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
-import { allowedDate, normalize, readTime } from './time'
+import { allowedDate, businessDate, normalize, readTime } from './time'
 import {
   opening,
   askDay,
@@ -23,6 +24,7 @@ import {
   modelInput,
   offTopic,
   preferred,
+  privateInput,
 } from './understand'
 import { missingAddress, readAddress, type AddressPart, type AddressDraft } from './address'
 import { permitted } from './policy'
@@ -62,6 +64,12 @@ export type Decision = {
   outcome?: string
   execute?: Action
   ai?: Analysis
+  interpretation?:
+    | 'Intent suggested'
+    | 'Independent check'
+    | 'Different interpretation'
+    | 'Model uncertain'
+    | 'Local fallback'
 }
 export function initial(info: CaseInfo, language?: string | null): State {
   const desired = preferred(language)
@@ -150,15 +158,17 @@ export async function decide(
 ): Promise<Decision> {
   const t = normalize(raw)
   const now = tools.now
-  const l = identify(t, prior.lang)
+  const form = readAddressForm(raw)
+  const l = form ? prior.lang : identify(t, prior.lang)
   const s: State = { ...prior, queue: [...prior.queue], lang: l, turns: prior.turns + 1 }
   let ai: Analysis | undefined
+  let interpretation: Decision['interpretation']
   const result = (
     text: string,
     event: string,
     phase: Phase = 'active',
     outcome?: string,
-  ): Decision => ({ state: s, phase, text, event, outcome, ai })
+  ): Decision => ({ state: s, phase, text, event, outcome, ai, interpretation })
   const handoff = (event: string) => {
     delete s.proposal
     return result(transfer(l), event, 'human')
@@ -189,6 +199,19 @@ export async function decide(
     delete s.proposal
     return result(transfer(s.lang), 'Requested language needs an operator', 'human')
   }
+  if (privateInput(t)) {
+    delete s.proposal
+    return result(
+      say(
+        l,
+        'Please leave out phone numbers, payment details and one-time codes. Send just the delivery change you need.',
+        'Phone number, payment details ya OTP yahaan na bhejein. Sirf delivery ka change batayein.',
+        'यहाँ फ़ोन नंबर, भुगतान की जानकारी या ओटीपी न भेजें। सिर्फ़ डिलीवरी में क्या बदलना है, बताएं।',
+        'தொலைபேசி எண், கட்டண விவரம் அல்லது ரகசியக் குறியீட்டை இங்கே அனுப்ப வேண்டாம். டெலிவரி மாற்றத்தை மட்டும் கூறுங்கள்.',
+      ),
+      'Private details removed',
+    )
+  }
   if (abuse(t)) {
     delete s.proposal
     return result(
@@ -204,7 +227,7 @@ export async function decide(
       'close_politely',
     )
   }
-  if (askHuman(t)) return handoff('Customer requested a person')
+  if (!form && askHuman(t)) return handoff('Customer requested a person')
   if (financial(t)) {
     delete s.proposal
     return result(
@@ -220,7 +243,7 @@ export async function decide(
       'no_promise',
     )
   }
-  if (offTopic(t)) {
+  if (!form && offTopic(t)) {
     const d = retry()
     return { ...d, event: 'Redirected to delivery', outcome: 'redirect' }
   }
@@ -279,21 +302,39 @@ export async function decide(
     )
   }
   delete s.proposal
-  const intent = interests(t)
-  const time = readTime(t, now)
-  const timeSignal = Boolean(
-    time.date.value ||
-    time.slot.value ||
-    time.date.denied ||
-    time.slot.denied ||
-    time.date.conflict ||
-    time.slot.conflict ||
-    time.invalid ||
-    time.unsupported ||
-    time.exact,
-  )
+  const intent = interests(form ? 'address' : t)
+  const time = readTime(form ? '' : t, now)
+  const timeSignal =
+    !time.held &&
+    Boolean(
+      time.date.value ||
+      time.slot.value ||
+      time.date.denied ||
+      time.slot.denied ||
+      time.date.conflict ||
+      time.slot.conflict ||
+      time.invalid ||
+      time.unsupported ||
+      time.exact,
+    )
   const looksAddress =
     intent.address || /(?:\b\d{5,6}\b|\bnear\b|\b[a-z]-\d+|के पास|அருகில்)/iu.test(t)
+  if (time.held && !looksAddress && !intent.prepaid && !intent.refuse) {
+    delete s.date
+    delete s.slot
+    s.focus = 'delivery'
+    if (!permitted(info.policy, 'reattempt')) return handoff('Availability needs review')
+    return result(
+      say(
+        l,
+        'I haven’t booked anything. ',
+        'Abhi koi slot book nahi kiya. ',
+        'अभी कोई समय तय नहीं किया है। ',
+        'இன்னும் நேரம் பதிவு செய்யவில்லை. ',
+      ) + askDay(l, now),
+      'Availability unclear',
+    )
+  }
   const context =
     s.focus ??
     (info.reason === 'ADDRESS_ISSUE'
@@ -315,7 +356,10 @@ export async function decide(
       !no)
   if (!shouldReadAddress && !yes && !no && tools.analyze) {
     const input = modelInput(t, l, context)
-    if (input) ai = await tools.analyze(input).catch(() => undefined)
+    if (input) {
+      ai = await tools.analyze(input).catch(() => undefined)
+      if (!ai) interpretation = 'Local fallback'
+    }
   }
   // A model suggestion can disambiguate intent, but never supply ungrounded
   // dates, override a direct request or create consent for an additional action.
@@ -331,8 +375,32 @@ export async function decide(
     yes ||
     no
   const guess = !explicit && hint && !hint.ambiguous ? hint.goal : undefined
+  // Record the *kind* of model intervention for handover. A mismatched
+  // suggestion never replaces the customer's extracted selection.
+  if (hint) {
+    const primary = intent.refuse
+      ? 'return'
+      : intent.prepaid
+        ? 'prepaid'
+        : intent.disputed && !intent.wanted && !intent.family
+          ? 'dispute'
+          : 'delivery'
+    const disagrees =
+      primary !== hint.goal ||
+      (time.date.value && hint.day != null && businessDate(now, hint.day) !== time.date.value) ||
+      (time.slot.value && hint.slot && time.slot.value !== hint.slot)
+    interpretation =
+      hint.ambiguous || hint.goal === 'unsure'
+        ? 'Model uncertain'
+        : !explicit
+          ? 'Intent suggested'
+          : disagrees
+            ? 'Different interpretation'
+            : 'Independent check'
+  }
   if (
     (intent.disputed || (guess === 'dispute' && !timeSignal)) &&
+    !(intent.family && timeSignal) &&
     !intent.refuse &&
     !intent.wanted
   ) {
@@ -412,7 +480,7 @@ export async function decide(
   if (paySignal) goals.push('prepaid')
   if (
     deliverySignal &&
-    !intent.disputed &&
+    (!intent.disputed || intent.wanted || intent.family) &&
     (!addressSignal ||
       time.slot.value ||
       intent.reattempt ||

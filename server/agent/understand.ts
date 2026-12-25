@@ -53,12 +53,27 @@ export function identify(value: string, prev: Lang): Lang {
   return prev
 }
 
+// A contact number, payment handle or credential is never an address field.
+// Reuse this before persistence as well as before model input.
+export function privateInput(value: string) {
+  const t = normalize(value)
+  return /@|(?:^|[^\d])(?:\+?91[ -]?)?(?:\d[ -]?){9,18}\d(?!\d)|\b(?:otp|cvv|passcode|password|upi id|security code|verification code|one time (?:password|code))\b|ओटीपी|पासवर्ड|ஓடிபி|கடவுச்சொல்/u.test(
+    t,
+  )
+}
+
 export function isOptOut(value: string) {
   const t = normalize(value)
     .replace(/[.!,।?;:]+$/u, '')
     .trim()
   if (
     /^(?:(?:please|plz|kindly|pls) )?(?:stop|s t o p|end|quit|unsubscribe|opt[- ]?out|remove me|unsub)(?: now| please| pls| all| it)?$/i.test(
+      t,
+    )
+  )
+    return true
+  if (
+    /^(?:please\s+)?stop(?:\s*(?:✋|🛑|🚫)(?:\p{Emoji_Modifier})?|[.!,:; -]+(?:no more|i (?:do not|don't|dont) want (?:any|these|messages))| (?:all )?(?:whatsapp|sms) (?:messages|texts|alerts))/u.test(
       t,
     )
   )
@@ -86,7 +101,7 @@ export function abuse(t: string) {
   )
 }
 export function financial(t: string) {
-  return /\b(?:discounts?|refunds?|refundable|cashback|cash back|free (?:delivery|shipping|gift|of cost)|(?:delivery|shipping) (?:free|charge waive)|offer|coupon|waive|money back|paisa wapas|paise wapas|chhoot|muft)\b|(?:%|percent|per cent)\s*(?:off|kam|cheaper|less)|\b(?:price cut|reduce (?:the )?price|voucher|promo code|shipping on us|on the house)\b|₹\s*\d+\s*off|छूट|रिफंड|रिफ़ंड|पैसे वापस|मुफ्त|फ़्री|தள்ளுபடி|இலவச|பணத்தைத்? திரு|ரீஃபண்ட்/.test(
+  return /\b(?:discounts?|refunds?|refundable|cashback|cash back|free (?:delivery|shipping|gift|of cost)|(?:delivery|shipping) (?:free|charge waive)|offer|coupon|waive|money back|paisa wapas|paise wapas|chhoot|muft)\b|(?:%|percent|per cent)\s*(?:off|kam|cheaper|less)|\b(?:price cut|reduce (?:the )?price|voucher|promo code|shipping on us|on the house)\b|₹\s*\d+\s*off|छूट|रिफंड|रिफ़ंड|पैसे वापस|मुफ्त|मुफ़्त|फ़्री|फ्री|தள்ளுபடி|இலவச|பணத்தைத்? திரு|ரீஃபண்ட்/.test(
     t,
   )
 }
@@ -163,15 +178,24 @@ export function interests(t: string) {
     /\b(?:re[- ]?(?:deliver(?:y)?|schedule|attempt)|another (?:delivery )?attempt|deliver (?:it |this )?again|try (?:it )?again|come (?:over |back )?again|bring (?:the |my )?(?:order|parcel|it)|dobara (?:aana|aa|delivery)|phir (?:se )?(?:aana|delivery)|(?:and|then|aur) (?:please )?(?:come|deliver|bring|delivery|aana|aa jao))\b|दोबारा (?:आ|डिलीवरी|डिलिवरी)|फिर से (?:आ|डिलीवरी|डिलिवरी)|मुझे डिलीवरी|மீண்டும் (?:வர|வா|டெலிவரி)/u.test(
       t,
     )
+  const sameAddress =
+    /\b(?:same (?:delivery )?address|address (?:is )?(?:right|correct|okay|ok|unchanged|fine|sahi|theek)|(?:address|pata) (?:change )?(?:nahi|nhi|sahi|mat|theek)|(?:do not|don't|dont|no need to) change (?:the |my )?address)\b|पता (?:सही|ठीक|नहीं बदल)|முகவரி (?:சரி|மாற்ற வேண்டாம்)/u.test(
+      t,
+    )
+  const family =
+    /\b(?:brother|sister|family|son|daughter|mother|father|wife|husband|spouse|someone at home|roommate|bhai|behen|ghar (?:se|mein|me|pe))\b|भाई|बहन|घर में|परिवार|குடும்ப|சகோதர|அண்ண|தம்பி/u.test(
+      t,
+    )
   const wanted =
     reattempt ||
+    sameAddress ||
     negativeReturn ||
     /\b(?:when (?:can|will|would)|how soon|what (?:time|slots?|dates?|days?)|still want|yes i want|i (?:do )?want (?:it|this|the (?:order|parcel))|yes deliver|please deliver|want delivery|haan chahiye|dobara|deliver again|redeliver|reschedule|reattempt|retry|send again|come again|try again|please come|bhej do|bhejo|aana|aa jao|bring it|collect it|chahiye|venum)\b|भेज|चाहिए|फिर से|दोबारा|फिर आ|வேண்டும்|வாருங்கள்|அனுப்புங்கள்|மீண்டும்/.test(
       t,
     )
   const cod =
     rejectedPayment ||
-    /\b(?:keep (?:it )?cod|stick (?:with|to) (?:cash|cod)|cash (?:only|is ready|ready|now|on delivery)|pay (?:by |in |with )?cash|(?:no|not|don't|dont|cannot|can't) (?:want to )?(?:pay )?(?:online|prepaid|upi)|online nahi|cod hi)\b|नकद दूँ|रोख|ரொக்கமாக/.test(
+    /\b(?:keep (?:it )?cod|stick (?:with|to) (?:cash|cod)|cash (?:only|is ready|ready|now|on delivery|instead)|use cash|keep (?:it )?cash|pay (?:by |in |with )?cash|(?:no|not|don't|dont|cannot|can't) (?:want to )?(?:pay )?(?:online|prepaid|upi)|online nahi|cod hi)\b|नकद दूँ|रोख|ரொக்கமாக/.test(
       t,
     )
   const prepaid =
@@ -180,10 +204,11 @@ export function interests(t: string) {
       t,
     )
   const address =
+    !sameAddress &&
     /\b(?:ad+d?r?ess|addr|building|apartment|flat|house|plot|pincode|pin(?: code)?|landmark|land mark|location|ghar ka|gali|pata)\b|पता|पिनकोड|मकान|लैंडमार्क|पिन कोड|घर नंबर|முகவரி|பின்கோடு|வீட்டு எண்|அடையாளம்/.test(
       t,
     )
-  return { negativeReturn, disputed, refuse, wanted, reattempt, cod, prepaid, address }
+  return { negativeReturn, disputed, family, refuse, wanted, reattempt, cod, prepaid, address }
 }
 
 // All personal details are extracted locally. Use an allowlist for residual free
@@ -195,6 +220,7 @@ export function modelInput(
 ): AnalysisInput | null {
   const t = normalize(text)
   if (
+    privateInput(t) ||
     interests(t).address ||
     context === 'address' ||
     /[\d@:/#]|\b(?:road|street|lane|near|opposite|behind|beside|name|landmark|floor|nagar|society|park|temple|shop|bank|mobile|contact|phone number)\b|के पास|அருகில்/.test(

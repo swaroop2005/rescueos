@@ -1,3 +1,4 @@
+import { readAddressForm } from '../../shared/address-form'
 import type { Address } from '../../shared/domain'
 
 export type AddressPart = 'line1' | 'landmark' | 'pincode' | 'city' | 'house'
@@ -68,6 +69,13 @@ export function missingAddress(a: AddressDraft): AddressPart | undefined {
 // Extract fields before language interpretation. Standalone corrections patch
 // only the requested field. Never infer a landmark or house number from a PIN.
 export function readAddress(raw: string, existing: AddressDraft, expect?: AddressPart) {
+  const form = readAddressForm(raw)
+  if (form) {
+    const pincode = digits(form.pincode)
+    const invalidPin = !/^[1-9]\d{5}$/.test(pincode)
+    const address: AddressDraft = { ...form, pincode: invalidPin ? undefined : pincode }
+    return { address, invalidPin }
+  }
   const a = { ...existing }
   let text = digits(raw.normalize('NFKC'))
     .replace(/[\n;]+/g, ', ')

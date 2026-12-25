@@ -1,7 +1,7 @@
 import { analyze } from './agent/mcp'
 import { decide, stopped } from './agent/engine'
 import { normalize } from './agent/time'
-import { isOptOut, identify, command } from './agent/understand'
+import { isOptOut, identify, command, privateInput } from './agent/understand'
 import { transfer } from './agent/copy'
 import { claim, finish, recordOnly } from './db/conversations'
 import { KnownError, load, resolveKey, type Access, type Loaded } from './db/case'
@@ -28,7 +28,7 @@ async function withdraw(
      where c.tenant=${tenant} and s.contact=${contact} order by c.id for update of c`)
     const row = await load(ctx, id, access)
     if (row.suppressed || row.phase === 'opted_out') return null
-    const lock = await claim(ctx, row, text, true, source)
+    const lock = await claim(ctx, row, privateInput(text) ? 'STOP' : text, true, source)
     if (!lock) return null
     const d = stopped({ ...row.snapshot, lang: identify(text, row.lang) })
     const result = await finish(ctx, row, lock, d)
@@ -46,23 +46,35 @@ export async function turn(
   access: Access,
   text: string,
   source?: string,
+  expectedVersion?: number,
 ) {
   const row = await load(ctx, id, access)
   if (row.suppressed || row.phase === 'opted_out') return messages()
   if (isOptOut(text)) return withdraw(ctx, row, access, text, source)
+  const alreadyReceived = async () =>
+    source &&
+    ctx.db.one(
+      sql`select 1 from rescue.messages where tenant=${row.tenant} and conversation=${id} and source_id=${'in:' + source}`,
+    )
+  // Confirm only the proposal visible in the tab that sent this response.
+  // An identical source nonce denotes a network retry. STOP always wins.
+  if (expectedVersion !== undefined && row.version !== expectedVersion) {
+    if (await alreadyReceived()) return messages()
+    throw new KnownError('REFRESH_CASE', 409)
+  }
   if (row.leased) throw new KnownError('TURN_IN_PROGRESS', 409)
   if (row.phase === 'closed') return messages()
   // A repeated positive confirmation after a terminal state is a read, never a new booking.
   if (row.phase === 'resolved' && command(normalize(text)).yes) return messages()
-  const lock = await claim(ctx, row, text, false, source)
+  const lock = await claim(
+    ctx,
+    row,
+    privateInput(text) ? '[Private details removed]' : text,
+    false,
+    source,
+  )
   if (!lock) {
-    if (
-      source &&
-      (await ctx.db.one(
-        sql`select 1 from rescue.messages where tenant=${row.tenant} and conversation=${id} and source_id=${'in:' + source}`,
-      ))
-    )
-      return messages()
+    if (await alreadyReceived()) return messages()
     throw new KnownError('RETRY_TURN', 409)
   }
   const tms = client(ctx.db, row.tenant, await resolveKey(ctx, row))
@@ -77,7 +89,7 @@ export async function turn(
     d = recordOnly(state, 'human', 'Customer follow-up needs review')
     d.text = transfer(state.lang)
   } else {
-    d = await decide(row.info, state, text, {
+    d = await decide(row.info, row.snapshot, text, {
       now: Date.now(),
       serviceable: (pin) => tms.serviceable(pin),
       analyze: (input) => analyze(ctx.env.MCP, input),

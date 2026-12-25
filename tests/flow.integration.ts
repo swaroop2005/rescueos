@@ -128,6 +128,9 @@ it('uses single-use invitations, private guest access, approvals and immutable e
   await turn(ctx, id, guest, 'yes')
   const proof = await info(id)
   expect(proof.receipts).toHaveLength(1)
+  expect(proof.timeline.find((e) => e.label === 'Delivery window corrected')?.detail).toBe(
+    date + ' morning → ' + date + ' evening',
+  )
   expect(proof.receipts[0]).toMatchObject({ status: 'verified', event: 'REATTEMPT_SCHEDULED' })
   expect(proof.receipts[0]!.summary).toContain('evening')
   expect(proof.messages.find((m) => m.id === proof.receipts[0]?.approval)?.text).toBe('yes')
@@ -412,4 +415,36 @@ it('allocates separate samples to concurrent guests and records their language r
   const view = await info(value.id)
   expect(view.item.lang).toBe('hinglish')
   expect(view.messages.at(-1)?.text).toContain('Aapse')
+})
+
+it('a customer cannot approve a newer proposal from a stale tab, and STOP still wins', async () => {
+  const id = await testCase('STALE-TAB')
+  const view = async () => await load(ctx, id, guest)
+  const first = (await view()).version
+  const nonce = secret()
+  await turn(ctx, id, guest, date + ' morning', nonce, first)
+  const morning = (await view()).version
+  // Retransmission cannot open a second proposal.
+  await turn(ctx, id, guest, date + ' morning', nonce, first)
+  expect((await view()).version).toBe(morning)
+  await turn(other, id, guest, 'change to evening', secret(), morning)
+  await expect(turn(ctx, id, guest, 'yes', secret(), morning)).rejects.toThrow('REFRESH_CASE')
+  expect(tms.writes.size).toBe(0)
+  expect((await view()).snapshot.slot).toBe('evening')
+  await turn(ctx, id, guest, 'STOP', secret(), morning)
+  expect((await view()).phase).toBe('opted_out')
+  expect(tms.writes.size).toBe(1)
+  expect(tms.shipments.get('STALE-TAB')?.opted_out).toBe(true)
+})
+it('removes high risk identifiers from decrypted history, even during takeover', async () => {
+  const id = await testCase('MASK-VIEW')
+  await turn(ctx, id, guest, 'my OTP is 123456')
+  expect((await info(id)).messages[1]?.text).toBe('[Private details removed]')
+  await operate(ctx, guest, id, { action: 'take' })
+  await turn(ctx, id, guest, 'Call me on 0000000000')
+  expect((await info(id)).messages.at(-1)?.text).toBe('[Private details removed]')
+  await turn(ctx, id, guest, 'STOP messaging me at 0000000000')
+  const thread = await info(id)
+  expect(JSON.stringify(thread)).not.toContain('0000000000')
+  expect(thread.item.phase).toBe('opted_out')
 })

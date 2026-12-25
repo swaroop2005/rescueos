@@ -1,28 +1,40 @@
-// Positive vocabulary filter. An unknown word, number, proper noun, identifier
-// or address fragment never becomes an instruction or a free-form model prompt.
+// Both sides of the private binding enforce the same small vocabulary.
+// Address and identifier screening happens before this token filter.
 const vocabulary = new Set(
   `
-i my me we us our it they the this that your you he she someone family brother sister by for from to of
-a an is am are was were will would be can could should shall may please kindly do don't dont want need
-order ordered did didn't didnt never placed buying bought mine mistake no longer any anymore keep
-return back take refuse refused reject rejected cancel cancelled canceling accept accepting received
-delivery deliver send come bring package parcel shipment courier driver try again retry later reschedule change
-schedule shift move make postpone book rebook reach contact missed travelling home available away busy time day
-good yes ok okay tomorrow today after tomorrow morning afternoon evening night noon late next early only
-can’t can't cannot not won't wont possible instead prefer choose actually but rather first second new exact slot
-wrong correct last address missing pin number house flat landmark update cash ready pay payment online prepaid
-cod card link money want upi digital switch now instead person human agent team help support call speak talk
-refund discount free give offer if then only why what score match phone stop opt out unsubscribe messages
-or also and both urgent bad need unavailable cancel don't confirm sorry thank thanks
-kal aaj parso parson subah savere dopahar dopehar sham shaam karo kardo kar do krdo nahi nahin mat chahiye chaiye
-aa aao jao le bhejo bhej ghar pe hoon hai tha main maine order kiya hi ab abhi bhaiya haan haa ha thik theek
-sahi mujhe mujko mera wapas vapas galat pata se baat karna kab aana paisa paise nahin tha chalega nahi lena
-ka ko me mein aur ya par aap mera mujhe de do sakte ho kya karna chahata karta nahi chalega
-आज कल परसों सुबह दोपहर शाम भेज दो दीजिए भेजो हाँ चाहिए नहीं वापस कर रद्द आदेश ऑर्डर मैंने नहीं पता
-गलत है का घर पास भुगतान ऑनलाइन नकद पैसा दे लें ले जाइए माफ़ समय अभी नहीं मिल सकता बाद
-இன்று நாளை மறுநாள் காலை மாலை மதியம் அனுப்புங்கள் வாருங்கள் வேண்டாம் வேண்டும் பணம் இல்லை ஆன்லைனில்
-செலுத்தலாமா ரத்து செய்யுங்கள் முகவரி தவறு வாங்க வேண்டும் இல்லை திருப்பி ஆம் சரி நான் ஆர்டர் செய்யவில்லை
-naalaiku naalai naaliku inniku kaalai maalai mathiyam venum vendam patthu illa anuppunga vaanga
+a aaj accept accepting actually address after afternoon again agent also am an and any anymore
+anyone are arrive as asked available away back bad be because being book both bought bring
+brother busy but buying by call called can can't cancel canceling cancelled cannot can’t card
+cash chahiye chaiye change choice choose cod come confirm contact correct could courier day delay
+deliver delivery did didn't didnt digital discount do don't dont dopahar dopehar driver early
+evening exact family find first flat for free from give good he help home house how human i if
+instead is issue it kal kar kardo karo keep kindly krdo landmark last late later leave left link
+longer make mat match may me messages mine missed missing mistake money morning move my nahi
+nahin need never new next night no noon not now number of offer ok okay online only opt or order
+ordered ordering original our out package parcel parso parson pay payment person phone pin placed
+please possible postpone prefer prepaid rather reach ready rebook receive received refund refuse
+refused refusing reject rejected reschedule resend resolve retry return savere schedule score
+second seller send shaam shall sham she shift shipment should sister slot somebody someone sorry
+speak stop subah support switch take talk team thank thanks that the then they thing this time to
+today tomorrow travelling try unavailable unsubscribe update upi urgent us valid want was we
+weekend were what when where while why will wish without won't wont would wrong yes you your
+
+aa aana aao aap aasakta ab abhi anuppunga aur baat bhaiya bhej bhejo chahata chahta chahti
+chalega de dijiye diya dobara galat galti ghar ha haa haan hai hamne hi ho hoon illa inniku
+insaan jao ka kaalai kab kaise karna karta ke kijiye kiya ko koi kya lana le leke lena liya
+maalai main maine mathiyam mein mera milega milegi mujhe mujko naalai naalaiku naaliku pahunch
+paisa paise par pata patthu pe sahi sakta sakte sakti se tha theek thik vaanga vapas vendam venum
+wapas ya
+
+अभी आज आदेश आप इंसान एजेंट ऑनलाइन ऑर्डर कर करना करें कल का किया कृपया क्या गलत घर चाहिए छूट जाइए
+दीजिए दे देना दो दोपहर नकद नहीं पता परसों पार्सल पास पैसा बात बाद भुगतान भेज भेजिए भेजो माफ़ मिल
+मुझे मेरा मैंने रद्द रोकें ले लें लेंगे लेकर लेना वापस शाम सकता सकती सकते सकेगी समय सामान सुबह से
+हाँ हूँ है हैं
+
+அனுப்புங்கள் ஆன்லைனில் ஆம் ஆர்டர் இன்று இரவு இல்லை உதவி உதவியாளர் உறுதி எனக்கு காலை குழு சரி
+செய்கிறேன் செய்தேன் செய்யவில்லை செய்யுங்கள் செலுத்த செலுத்தலாமா டெலிவரி தர தள்ளுபடி தவறு திருப்பி
+நான் நாளை பணமாக பணம் பார்சல் பெற பேச மதியம் மனிதர் மறுநாள் மாலை மீண்டும் முகவரி முடியுமா முடியும்
+ரத்து வரவும் வாங்க வாருங்கள் வேண்டாம் வேண்டும்
 `
     .trim()
     .normalize('NFKC')

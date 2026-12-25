@@ -17,6 +17,7 @@
     "deploy": "npm run build && wrangler deploy",
     "format": "prettier --write src server mcp/*.ts tests evaluation scripts",
     "evaluate": "tsx evaluation/run.ts",
+    "compare": "tsx evaluation/interpretation.ts",
     "smoke": "tsx scripts/live-smoke.ts",
     "verify:scheduler": "tsx scripts/check-scheduler.ts",
     "scan": "node scripts/scan.mjs",

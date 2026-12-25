@@ -2,7 +2,7 @@ import { sql } from './client'
 import { type Connection, scope } from './intake'
 import { type Desk, alias } from './views'
 import { load, KnownError } from './case'
-import { abuse, financial } from '../agent/understand'
+import { abuse, financial, privateInput } from '../agent/understand'
 import { normalize } from '../agent/time'
 import { say } from '../agent/copy'
 import type { Lang } from '../../shared/interpret'
@@ -23,9 +23,10 @@ export const commandInput = z.discriminatedUnion('action', [
 export function safeOperatorText(text: string) {
   const t = normalize(text)
   if (
+    privateInput(t) ||
     financial(t) ||
     abuse(t) ||
-    /https?:|www\.|@|\b(?:otp|password|passcode|cvv|bank|guarantee[ds]?|guaranteed|promise|money|rebate|free|cash back|pin number|upi id)\b|[0-9][0-9 -]{8,}[0-9]|(?:गारंटी|वादा|पैसा वापस|உறுதி அளி|இலவசம்)/iu.test(
+    /https?:|www\.|\b[\w-]+\.[\w-]+\.[a-z]{2,}|\b[\w-]+\.(?:com|net|org|in|co|io|me|app|link|dev)\b|\bpay me\b|@|\b(?:otp|password|passcode|cvv|bank|guarantee[ds]?|guaranteed|promise|money|rebate|free|cash back|pin number|upi id)\b|[0-9][0-9 -]{8,}[0-9]|(?:गारंटी|वादा|पैसा वापस|உறுதி அளி|இலவசம்)/iu.test(
       t,
     )
   )

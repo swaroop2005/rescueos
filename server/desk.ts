@@ -172,11 +172,17 @@ deskApi.get('/chat/:id', async (c) =>
   }),
 )
 deskApi.post('/chat/:id/messages', async (c) => {
-  const { text, nonce } = z
-    .object({ text: z.string().trim().min(1).max(1600), nonce: z.uuid() })
+  const { text, nonce, version } = z
+    .object({
+      text: z.string().trim().min(1).max(1600),
+      nonce: z.uuid(),
+      version: z.number().int().min(0).optional(),
+    })
     .parse(await c.req.json())
   return c.json(
-    await customer(c, (ctx, tenant, id) => turn(ctx, id, { kind: 'chat', tenant }, text, nonce)),
+    await customer(c, (ctx, tenant, id) =>
+      turn(ctx, id, { kind: 'chat', tenant }, text, nonce, version),
+    ),
   )
 })
 // Owner can run a controlled role-play on an isolated synthetic shipment. This

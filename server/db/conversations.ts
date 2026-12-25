@@ -53,6 +53,23 @@ export async function finish(ctx: Connection, row: Loaded, lock: Claim, d: Decis
   const stop = d.execute?.kind === 'opt-out'
   const terminal = ['resolved', 'closed', 'opted_out'].includes(d.phase)
   const usage = d.ai
+  const assessed = usage
+    ? (usage.provider === 'gemma' ? 'Gemma' : 'Qwen') + ' · ' + usage.observation.goal
+    : 'Model unavailable'
+  const before = row.snapshot.proposal,
+    after = d.state.proposal
+  const correction =
+    before?.kind === 'reattempt' &&
+    after?.kind === 'reattempt' &&
+    (before.payload.slot !== after.payload.slot || before.payload.date !== after.payload.date)
+      ? before.payload.date +
+        ' ' +
+        before.payload.slot +
+        ' → ' +
+        after.payload.date +
+        ' ' +
+        after.payload.slot
+      : ''
   const result = await ctx.db.one(sql`
  with target as (
    update rescue.conversations set state=${state},lang=${d.state.lang},phase=${d.phase},
@@ -86,7 +103,9 @@ export async function finish(ctx: Connection, row: Loaded, lock: Claim, d: Decis
    from target where ${Boolean(op)}
  ), history as (
    insert into rescue.timeline_events(tenant,conversation,actor,label,detail)
-   select tenant,id,${d.execute ? 'Customer' : 'Agent'},${d.event},${d.execute?.kind ?? d.state.proposal?.kind ?? ''} from target
+   select tenant,id,'RescueOS',${d.interpretation ?? ''},${assessed} from target where ${Boolean(d.interpretation)}
+   union all select tenant,id,'Customer','Delivery window corrected',${correction} from target where ${Boolean(correction)}
+   union all select tenant,id,${d.execute ? 'Customer' : 'Agent'},${d.event},${d.execute?.kind ?? d.state.proposal?.kind ?? ''} from target
    union all select tenant,id,'RescueOS','Contact suppressed','' from cancel_others
    union all select tenant,id,'TMS','PIN serviceability verified','' from target where ${Boolean(d.state.verifiedPin && row.snapshot.verifiedPin !== d.state.verifiedPin)}
  ), usage as (

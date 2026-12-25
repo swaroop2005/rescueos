@@ -1,0 +1,135 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import service from '../mcp'
+import { interpret } from '../mcp/models'
+import { analyze } from '../server/agent/mcp'
+import { decide, initial } from '../server/agent/engine'
+import { defaultPolicy } from '../server/agent/policy'
+import type { AnalysisInput } from '../shared/interpret'
+
+const input: AnalysisInput = {
+  provider: 'auto',
+  language: 'en',
+  words: 'i am home now can the driver come back',
+  context: 'delivery',
+}
+const inference = { goal: 'delivery', day: null, slot: null, ambiguous: false }
+const example = { response: inference, usage: { prompt_tokens: 27, completion_tokens: 18 } }
+const context = {
+  brand: 'Secret sample brand',
+  reason: 'CUSTOMER_NOT_REACHABLE' as const,
+  city: 'UnseenCity',
+  awb: 'PRIVATE-XYZ',
+  remark: 'Private courier remark',
+  policy: defaultPolicy,
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+describe('private MCP boundary with simulated inference', () => {
+  it('passes only approved terms through the real MCP SDK handshake and uses a model hint to ask for a date', async () => {
+    const protocol: string[] = []
+    const run = vi.fn(async (_model: string, _request: unknown) => example)
+    const binding = {
+      fetch: async (r: Request) => {
+        const call = await r.clone().json()
+        expect(r.headers.get('authorization')).toBeNull()
+        expect(r.url).toBe('https://intelligence/mcp')
+        protocol.push(call.method)
+        return service.fetch(r, { AI: { run } })
+      },
+    }
+    const d = await decide(
+      context,
+      initial(context),
+      'UnknownPerson here. I am home now. Can the driver come back?',
+      {
+        now: Date.now(),
+        serviceable: async () => true,
+        analyze: (req) => analyze(binding, req),
+      },
+    )
+    expect(protocol).toEqual(['initialize', 'notifications/initialized', 'tools/call'])
+    expect(run).toHaveBeenCalledOnce()
+    const request = run.mock.calls[0]![1] as { messages: { content: string }[] }
+    expect(JSON.parse(request.messages[1]!.content)).toEqual({
+      words: input.words,
+      language: 'en',
+      context: 'delivery',
+    })
+    expect(JSON.stringify(request)).not.toMatch(
+      /Secret sample|UnknownPerson|UnseenCity|PRIVATE-XYZ|courier remark/,
+    )
+    const offline = await decide(
+      context,
+      initial(context),
+      'UnknownPerson here. I am home now. Can the driver come back?',
+      { now: Date.now(), serviceable: async () => true },
+    )
+    expect(offline.event).toBe('Clarification requested')
+    expect(d.event).toBe('Date needed')
+    expect(d.ai?.provider).toBe('gemma')
+    expect(d.interpretation).toBe('Intent suggested')
+    expect(d.execute).toBeUndefined()
+  })
+  it('rejects unexpected data at the private service even when bypassing local filtering', async () => {
+    const run = vi.fn(async () => example)
+    const binding = { fetch: (r: Request) => service.fetch(r, { AI: { run } }) }
+    await expect(
+      analyze(binding, { ...input, words: 'please deliver today at 0000000000' }),
+    ).rejects.toThrow()
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('falls back after a malformed provider answer, never passing the backup a raw transcript', async () => {
+    const send = vi.fn(async (_target: unknown, _init: RequestInit) =>
+      Response.json({ choices: [{ message: { content: JSON.stringify(inference) } }] }),
+    )
+    vi.stubGlobal('fetch', send)
+    const answer = await interpret(
+      { AI: { run: async () => ({ response: { goal: 'side_effect' } }) }, GROQ_KEY: 'test-only' },
+      input,
+    )
+    expect(answer.provider).toBe('qwen')
+    expect(send).toHaveBeenCalledOnce()
+    const [target, options] = send.mock.calls[0]!
+    expect(target).toBe('https://api.groq.com/openai/v1/chat/completions')
+    expect(options.redirect).toBe('manual')
+    const body = JSON.parse(String(options.body))
+    expect(body.tools).toBeUndefined()
+    expect(JSON.parse(body.messages[1].content)).toEqual({
+      context: 'delivery',
+      language: 'en',
+      words: input.words,
+    })
+  })
+  it('never delegates assent, opt-out, financial promises, credentials or free-form addresses', async () => {
+    const spy = vi.fn().mockRejectedValue(Error('No provider'))
+    for (const t of [
+      'yes',
+      'STOP',
+      'discount please',
+      'My phone is 0000000000',
+      'OTP 123456',
+      'My new address is Flat 8, Lake Road near school, Chennai 600020',
+      'किराया मुफ्त होगा?',
+    ]) {
+      await decide(context, initial(context), t, {
+        now: Date.now(),
+        serviceable: async () => true,
+        analyze: spy,
+      })
+    }
+    expect(spy).not.toHaveBeenCalled()
+  })
+  it('keeps confirmations usable with both providers offline', async () => {
+    const bad = { fetch: async () => new Response(null, { status: 503 }) }
+    const tools = {
+      now: Date.parse('2026-12-21T12:00:00+05:30'),
+      serviceable: async () => true,
+      analyze: (i: AnalysisInput) => analyze(bad, i),
+    }
+    const d = await decide(context, initial(context), 'tomorrow evening please', tools)
+    expect(d.state.proposal?.kind).toBe('reattempt')
+    expect(d.interpretation).toBe('Local fallback')
+    expect((await decide(context, d.state, 'yes', tools)).execute).toEqual(d.state.proposal)
+  })
+})

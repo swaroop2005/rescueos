@@ -12,11 +12,12 @@ import {
   ShieldCheck,
   Wallet,
 } from 'lucide-react'
+import { formatAddressForm } from '../../shared/address-form'
 import type { Address } from '../../shared/domain'
 import type { ChatState, Message } from '../../shared/console'
 import { slots, type Lang, type Slot } from '../../shared/language'
 import { say, slotName } from '../../server/agent/copy'
-import { displayDate } from '../../server/agent/time'
+import { displayDate, normalize } from '../../server/agent/time'
 import { nativeNames } from '../format'
 import { cache, notifyError, reloadDesk, request, useChat } from '../api'
 import { Button, Empty, Loading, Modal, Picker } from '../components/ui'
@@ -269,7 +270,7 @@ function Edit({
           className="modal-content stack"
           onSubmit={(e) => {
             e.preventDefault()
-            const request = `Address: ${a.line1}\nLandmark: ${a.landmark}\nCity: ${a.city}\nPincode: ${a.pincode}`
+            const request = formatAddressForm(a, l)
             close()
             send(request)
           }}
@@ -288,7 +289,12 @@ function Edit({
               {labels[k]}
               <input
                 value={a[k] ?? ''}
-                onChange={(e) => update({ ...a, [k]: e.target.value })}
+                onChange={(e) =>
+                  update({
+                    ...a,
+                    [k]: k === 'pincode' ? normalize(e.target.value) : e.target.value,
+                  })
+                }
                 required
                 maxLength={k === 'pincode' ? 6 : k === 'line1' ? 180 : k === 'city' ? 64 : 120}
                 autoComplete="off"
@@ -338,7 +344,7 @@ function Room({ id }: { id: string }) {
     setPending({ id: nonce, text: value, sender: 'customer', at: new Date().toISOString() })
     draft('')
     try {
-      await request('/chat/' + id + '/messages', { text: value, nonce })
+      await request('/chat/' + id + '/messages', { text: value, nonce, version: x.version })
       await data.refetch()
       void reloadDesk()
     } catch (e) {

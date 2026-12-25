@@ -111,7 +111,35 @@ function relativeOffset(token: string) {
   }
   return 1
 }
-export function readTime(text: string, now: number) {
+// Distinguish a stated absence from an offer. If there is a separate,
+// positive alternative, parse only that clause. Never carry the negative
+// window into a confirmation. Numeric dates and decimal times stay intact.
+function availability(text: string) {
+  const conditions =
+    /\b(?:if(?! (?:possible|available|convenient)\b)|maybe|perhaps|might|possibly|not sure|let me (?:ask|check|think)|i need to check|probably|can't promise|only on condition|agar|shayad|dekhte hain)\b|शायद|अगर|पता नहीं|ஒருவேளை|தெரியவில்லை|நிச்சயமில்லை/u
+  const absent =
+    /\b(?:i(?:'m| am| will be| was)|we(?:'re| are| will be| were)|will be|still|am|be) (?:away|busy|out(?: of town)?|travell?ing|at work|not (?:free|home|around|in|available))\b|\b(?:out of (?:town|station)|not (?:at home|free)|won't be (?:in|home|around)|ghar (?:pe|par|mein) (?:nahi|nhi|nahin)|bahar (?:hu|hoon|hun)|available nahi|busy (?:hu|hoon|hun))\b|घर (?:पे|पर|में) (?:नहीं|नही)|बाहर (?:हूँ|हूं|रहूँगा)|(?:வீட்டில்|ஊரில்) (?:இல்லை|இருக்க மாட்டேன்)|முடியாது/u
+  const history =
+    /\b(?:yesterday|last (?:week|night)|wasn't home|was unavailable|was busy|missed the delivery)\b|पिछले|நேற்று/u
+  const parts = text.split(/(?:[!;।?]|\.(?!\d)|,(?!\d)|\b(?:but|however|lekin|magar)\b|लेकिन|ஆனால்)/u)
+  const i = parts.findLastIndex(
+    (part) => absent.test(part) || history.test(part) || conditions.test(part),
+  )
+  if (i < 0) return { candidate: text, held: false }
+  const rest = parts
+    .slice(i + 1)
+    .join(' ')
+    .trim()
+  const revised =
+    rest &&
+    (rest.match(relative) ||
+      rest.match(timeWords) ||
+      dayNames.some((r) => r.test(rest)) ||
+      /\d{1,4}[/.-]\d{1,2}/.test(rest))
+  return revised ? { candidate: rest, held: false } : { candidate: text, held: true }
+}
+export function readTime(raw: string, now: number) {
+  const { candidate: text, held } = availability(raw)
   const today = businessDate(now)
   const year = Number(today.slice(0, 4))
   const dates: { at: number; end: number; value: string }[] = []
@@ -193,5 +221,5 @@ export function readTime(text: string, now: number) {
     /\b(?:[0-2]?\d(?::[0-5]\d)?\s*(?:am|pm|baje|o'clock)|(?:[01]\d|2[0-3]):[0-5]\d)\b|बजे|மணி/.test(
       text,
     )
-  return { date, slot, invalid, unsupported, exact }
+  return { date, slot, invalid, unsupported, exact, held }
 }
