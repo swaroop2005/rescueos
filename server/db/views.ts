@@ -104,12 +104,10 @@ async function messages(ctx: Connection, tenant: string, id: string): Promise<Me
    select id,body,sender,sent_at as at from rescue.messages
    where tenant=${tenant} and conversation=${id} order by id desc limit 150`)
   return Promise.all(
-    rows
-      .reverse()
-      .map(async ({ body, ...m }) => ({
-        ...m,
-        text: await ctx.vault.open<string>(scope(tenant, id, 'message'), body),
-      })),
+    rows.reverse().map(async ({ body, ...m }) => ({
+      ...m,
+      text: await ctx.vault.open<string>(scope(tenant, id, 'message'), body),
+    })),
   )
 }
 function summary(action: Action) {
@@ -217,9 +215,9 @@ export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand
   from ${join} where c.tenant=${a.tenant} and ${visible(a)} and ${within(f.days)}
     ${f.brand ? sql`and s.brand=${f.brand}` : sql``}
  ), history as (
-  select to_char(failed_at at time zone 'Asia/Kolkata',${f.days === 1 ? 'YYYY-MM-DD HH24' : 'YYYY-MM-DD'}) as day,
+  select to_char(date_bin(${f.days === 1 ? '1 hour' : '6 hours'}::interval,failed_at at time zone 'Asia/Kolkata',timestamp '2026-01-01'),'YYYY-MM-DD HH24') as day,
     count(*)::int reports,count(*) filter(where attempt>1)::int repeats,
-    count(replied_at)::int responded,count(*) filter(where positive)::int rescued,count(resolved_at)::int completed
+    count(replied_at)::int responded,count(*) filter(where positive)::int rescued,count(resolved_at)::int completed, (percentile_cont(0.5) within group(order by extract(epoch from resolved_at-failed_at)) filter(where contacted))::float as median
   from cohort group by day order by day
  ), reasons as (
    select reason,count(*)::int as count from cohort group by reason order by count desc

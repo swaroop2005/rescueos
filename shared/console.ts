@@ -88,6 +88,7 @@ export interface Snapshot {
     responded: number
     rescued: number
     completed: number
+    median: number | null
   }[]
   reasons: { reason: Reason; count: number }[]
   outcomes: { outcome: string; count: number }[]
@@ -117,4 +118,36 @@ export interface ChatState {
   version: number
   field?: string
   focus?: string
+}
+
+export interface EvalCase {
+  id: string
+  lang: Lang
+  expected: string
+  actual: string
+  trace: string[]
+  errors: string[]
+  pass: boolean
+}
+export interface EvalRun {
+  id: string
+  mode: string
+  at: string
+  revision: string
+  summary: {
+    total: number
+    passed: number
+    distinct: number
+    date: string
+    pack: string
+    inference?: {
+      calls: number
+      errors: number
+      gemma: number
+      qwen: number
+      estimated: number
+      duration: number
+    }
+  }
+  results: EvalCase[]
 }

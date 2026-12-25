@@ -1,3 +1,5 @@
+import { analysisInput } from '../shared/interpret'
+import { safeWords } from '../shared/vocabulary'
 import { deskApi } from './desk'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -55,6 +57,13 @@ app.get('/api/health', async (c) =>
     return c.json({ service: 'RescueOS', ready: true })
   }),
 )
+app.post('/api/admin/interpret', async (c) => {
+  if (!c.env.ADMIN_KEY || !equals(c.req.header('Authorization') ?? '', 'Bearer ' + c.env.ADMIN_KEY))
+    return c.notFound()
+  const turn = analysisInput.parse(await c.req.json())
+  if (safeWords(turn.words) !== turn.words) return c.json({ error: 'invalid_request' }, 400)
+  return c.json(await analyze(c.env.MCP, turn))
+})
 app.post('/api/admin/diagnostic', async (c) => {
   if (!equals(c.req.header('Authorization') ?? '', 'Bearer ' + c.env.ADMIN_KEY) || !c.env.ADMIN_KEY)
     return c.notFound()

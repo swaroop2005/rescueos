@@ -6,8 +6,42 @@ import { policyFor } from '../server/agent/policy'
 import { dueStep } from '../server/agent/silence'
 import { businessDate } from '../server/agent/time'
 import type { Action, Reason } from '../shared/domain'
+import { cost } from '../server/db/conversations'
+import { analysisResult, type AnalysisInput } from '../shared/interpret'
 import type { Lang } from '../shared/interpret'
 
+// Hosted mode still uses a simulated transport system and never sends raw chats.
+// Set both variables only for a deployment that you own.
+const endpoint = process.env.RESCUE_ORIGIN
+const key = process.env.RESCUE_ADMIN_KEY
+const inference = { calls: 0, errors: 0, gemma: 0, qwen: 0, estimated: 0, duration: 0 }
+async function hosted(input: AnalysisInput) {
+  if (!endpoint || !key || new URL(endpoint).protocol !== 'https:')
+    throw new Error('Missing deployment')
+  try {
+    const r = await fetch(new URL('/api/admin/interpret', endpoint), {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + key,
+        'Content-Type': 'application/json',
+        'User-Agent': 'RescueOS Pilot Evaluation',
+      },
+      redirect: 'error',
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(13000),
+    })
+    if (!r.ok) throw new Error('Interpretation unavailable')
+    const result = analysisResult.parse(await r.json())
+    inference.calls++
+    inference[result.provider]++
+    inference.estimated += cost(result)
+    inference.duration += result.ms
+    return result
+  } catch {
+    inference.errors++
+    throw new Error('Model call unavailable')
+  }
+}
 type Gold = {
   action: string
   day_offset: number
@@ -84,6 +118,7 @@ async function replay({ language, reason_code, brand, city, customer_turns }: In
   for (const [index, raw] of customer_turns.entries()) {
     last = await decide(info, state, raw, {
       now: now + 60000 * index,
+      analyze: endpoint ? hosted : undefined,
       serviceable: async (pin) => {
         pins.push(pin)
         return /^[1-9]\d{5}$/.test(pin) && pin !== '999999'
@@ -112,6 +147,8 @@ async function replay({ language, reason_code, brand, city, customer_turns }: In
 async function main() {
   const [file, dest] = process.argv.slice(2)
   if (!file) throw new Error('Provide the path to sample_conversations.jsonl')
+  if (endpoint && (!key || new URL(endpoint).protocol !== 'https:'))
+    throw new Error('Missing provider credentials')
   const data = readFileSync(file, 'utf8')
   const cases = data
     .trim()
@@ -158,7 +195,8 @@ async function main() {
   }
   const failures = results.filter((r) => !r.pass)
   const summary = {
-    mode: 'offline',
+    mode: endpoint ? 'hosted' : 'offline',
+    inference,
     date: iso(now),
     pack: createHash('sha256').update(data).digest('hex').slice(0, 12),
     total: results.length,
@@ -168,7 +206,7 @@ async function main() {
   }
   if (dest) writeFileSync(dest, JSON.stringify(summary, null, 2) + '\n')
   console.log(
-    'Offline scenarios:',
+    summary.mode + ' scenarios:',
     summary.passed,
     '/',
     summary.total,
@@ -180,6 +218,7 @@ async function main() {
     const rows = results.filter((r) => r.lang === lang)
     console.log(lang, rows.filter((r) => r.pass).length, '/', rows.length)
   }
+  if (endpoint) console.log('Model usage', inference)
   if (failures.length) console.log(failures.slice(0, 6))
   if (failures.length) process.exitCode = 1
 }

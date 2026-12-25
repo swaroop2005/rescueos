@@ -189,7 +189,7 @@ export async function tick(ctx: Connection) {
       try {
         result[label] = (await perform()) ?? 0
       } catch {
-        note = 'retry'
+        note = 'retry ' + label
         result[label] = 'retry'
       }
     }

@@ -3,7 +3,7 @@ import { getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
 import type { Env } from './env'
 import { equals, Vault } from './privacy'
-import { withDb } from './db/client'
+import { sql, withDb } from './db/client'
 import { tenantId, type Connection } from './db/intake'
 import { KnownError } from './db/case'
 import { type Desk, detail, chat, profile, list, listQuery, snapshot } from './db/views'
@@ -158,3 +158,15 @@ deskApi.post('/admin/cases/:id/roleplay', async (c) => {
   const { text } = z.object({ text: z.string().min(1).max(1600) }).parse(await c.req.json())
   return c.json(await desk(c, (ctx, a) => turn(ctx, uuid(c), a, text)))
 })
+
+deskApi.get('/desk/reports', async (c) =>
+  c.json(
+    await desk(c, async (ctx, a) => {
+      return ctx.db.rows(sql`select r.id,r.mode,r.at,r.revision,r.summary,
+    (select json_agg(result order by scenario) from rescue.evaluation_results e
+      where e.tenant=r.tenant and e.run=r.id) as results
+   from rescue.evaluation_runs r where r.tenant=${a.tenant}
+   order by r.at desc limit 3`)
+    }),
+  ),
+)
