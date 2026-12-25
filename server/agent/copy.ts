@@ -1,0 +1,308 @@
+import type { Action, ActionKind, Reason, Policy } from '../../shared/domain'
+import type { Lang, Slot } from '../../shared/interpret'
+import type { AddressPart } from './address'
+import { availableDates, displayDate } from './time'
+
+export function say(lang: Lang, ...[en, hinglish, hi, ta]: [string, string, string, string]) {
+  return { en, hinglish, hi, ta }[lang]
+}
+
+const reasonCopy: Record<Reason, [string, string, string, string]> = {
+  CUSTOMER_NOT_REACHABLE: [
+    'We couldn’t reach you. Which day and time slot would work for another attempt?',
+    'Aapse contact nahi ho paaya. Dobara delivery ke liye kaunsa din aur time theek rahega?',
+    'आपसे संपर्क नहीं हो पाया। दोबारा डिलीवरी के लिए कौन सा दिन और समय ठीक रहेगा?',
+    'உங்களைத் தொடர்புகொள்ள முடியவில்லை. மீண்டும் எந்த நாளில், எந்த நேரத்தில் வரலாம்?',
+  ],
+  FUTURE_DELIVERY_REQUESTED: [
+    'The courier noted a request for a later delivery. Which day and slot would suit you?',
+    'Courier ne baad mein delivery ka note kiya hai. Kaunsa din aur slot chahiye?',
+    'कूरियर के अनुसार आपने बाद में डिलीवरी मांगी थी। कौन सा दिन और समय सही रहेगा?',
+    'பிறகு வரச் சொன்னதாகக் குறிப்பு உள்ளது. எந்த நாள், எந்த நேரம் வசதியாக இருக்கும்?',
+  ],
+  CUSTOMER_REFUSED: [
+    'The courier reported a refusal. Would you still like the order, or did you not order it?',
+    'Courier ne delivery refuse hone ka note kiya hai. Order abhi bhi chahiye ya aapne order nahi kiya tha?',
+    'कूरियर ने लिखा है कि डिलीवरी लेने से मना किया गया। क्या आपको ऑर्डर अभी भी चाहिए या आपने यह ऑर्डर नहीं किया था?',
+    'பார்சலை ஏற்கவில்லை எனக் குறிப்பு உள்ளது. உங்களுக்கு இன்னும் வேண்டுமா அல்லது நீங்கள் ஆர்டர் செய்யவில்லையா?',
+  ],
+  ADDRESS_ISSUE: [
+    'The courier had trouble finding the address. Please share the house or flat number, street, nearby landmark, city and six-digit PIN.',
+    'Address dhoondhne mein dikkat hui. House ya flat number, street, paas ka landmark, city aur 6-digit PIN bhej dein.',
+    'कूरियर को पता नहीं मिला। घर या फ़्लैट नंबर, सड़क, पास की पहचान, शहर और 6 अंकों का पिनकोड भेजें।',
+    'முகவரியைக் கண்டுபிடிக்க முடியவில்லை. வீட்டு எண், தெரு, அருகிலுள்ள அடையாளம், நகரம், 6 இலக்க அஞ்சல் குறியீடு ஆகியவற்றை அனுப்புங்கள்.',
+  ],
+  COD_NOT_READY: [
+    'Cash wasn’t available for this COD delivery. Would you like a secure online payment link or a different delivery slot?',
+    'COD ke liye cash ready nahi tha. Online payment link chahiye ya doosra delivery slot?',
+    'डिलीवरी पर नकद राशि तैयार नहीं थी। ऑनलाइन भुगतान का लिंक चाहिए या किसी और समय डिलीवरी कराएँगे?',
+    'பணம் தயாராக இல்லாததால் டெலிவரி முடியவில்லை. ஆன்லைன் பணம் செலுத்தும் இணைப்பு வேண்டுமா அல்லது வேறு நேரத்தில் வரலாமா?',
+  ],
+}
+export type CaseInfo = {
+  reason: Reason
+  brand: string
+  city: string
+  awb: string
+  remark: string
+  policy: Policy
+}
+export function opening(info: CaseInfo, l: Lang, noPreference = false) {
+  const ref = info.brand + ' · ••••' + info.awb.slice(-4)
+  const intro = say(
+    l,
+    'Dellivery AI assistant',
+    'Dellivery AI assistant',
+    'डेलिवरी AI सहायक',
+    'டெல்லிவரி AI உதவியாளர்',
+  )
+  const hello =
+    info.policy.tone === 'concise'
+      ? ''
+      : info.policy.tone === 'formal'
+        ? say(l, 'Hello. ', 'Namaste. ', 'नमस्कार। ', 'வணக்கம். ')
+        : say(l, 'Hi! ', 'Hi! ', 'नमस्ते! ', 'வணக்கம்! ')
+  const question =
+    info.reason === 'COD_NOT_READY' && !info.policy.allowed.includes('payment-mode')
+      ? say(
+          l,
+          'Cash wasn’t ready. When would you like us to try again?',
+          'Cash ready nahi tha. Kab dobara aayein?',
+          'नकद राशि तैयार नहीं थी। हम दोबारा कब आएँ?',
+          'பணம் தயாராக இல்லை. மீண்டும் எப்போது வரலாம்?',
+        )
+      : say(l, ...(reasonCopy[info.reason] ?? reasonCopy.CUSTOMER_NOT_REACHABLE))
+  const footer = say(
+    l,
+    'Reply STOP to opt out.',
+    'Messages band karne ke liye STOP likhein.',
+    'संदेश बंद करने के लिए STOP लिखें।',
+    'செய்திகளை நிறுத்த STOP என அனுப்புங்கள்.',
+  )
+  const languages = noPreference
+    ? info.policy.languages
+        .map((x) => ({ en: 'English', hi: 'हिंदी', ta: 'தமிழ்', hinglish: 'Hinglish' })[x])
+        .join(' / ') + ' · '
+    : ''
+  return `${hello}${intro} · ${ref}\n${question}\n${languages}${footer}`
+}
+
+export function slotName(l: Lang, s: Slot) {
+  const names: Record<Slot, [string, string, string, string]> = {
+    morning: ['morning', 'subah', 'सुबह', 'காலை'],
+    afternoon: ['afternoon', 'dopahar', 'दोपहर', 'மதியம்'],
+    evening: ['evening', 'shaam', 'शाम', 'மாலை'],
+  } as const
+  return say(l, ...names[s])
+}
+export function askSlot(l: Lang) {
+  return say(
+    l,
+    'Which slot works best — morning, afternoon or evening?',
+    'Kaunsa slot chahiye — subah, dopahar ya shaam?',
+    'कौन सा समय ठीक है — सुबह, दोपहर या शाम?',
+    'காலை, மதியம் அல்லது மாலை — எது வசதி?',
+  )
+}
+export function askDay(l: Lang, now: number, invalid = false) {
+  const choices = availableDates(now)
+    .map((x) => displayDate(x, l))
+    .join(' · ')
+  const rule = say(
+    l,
+    'We can try today through the next 3 days, except Sundays.',
+    'Aaj se agle 3 din tak delivery ho sakti hai, Sunday ko nahi.',
+    'आज से अगले 3 दिनों तक डिलीवरी हो सकती है, रविवार को नहीं।',
+    'இன்று முதல் அடுத்த 3 நாட்கள் வரை வரலாம். ஞாயிறு விடுமுறை.',
+  )
+  return (
+    (invalid ? rule + ' ' : '') +
+    say(
+      l,
+      'Which date works for you?',
+      'Kaunsi date theek hai?',
+      'कौन सी तारीख ठीक है?',
+      'எந்த தேதி வசதி?',
+    ) +
+    '\n' +
+    choices
+  )
+}
+export function askField(l: Lang, field: AddressPart) {
+  const prompts: Record<AddressPart, [string, string, string, string]> = {
+    house: [
+      'What is the house or flat number?',
+      'House ya flat number kya hai?',
+      'घर या फ़्लैट नंबर क्या है?',
+      'வீடு அல்லது அடுக்குமாடி எண் என்ன?',
+    ],
+    line1: [
+      'Please send the street and locality, including your house or flat number.',
+      'Street aur locality ke saath house ya flat number bhej dein.',
+      'कृपया घर या फ़्लैट नंबर, सड़क और इलाका भेजें।',
+      'வீட்டு எண், தெரு, பகுதியை அனுப்புங்கள்.',
+    ],
+    landmark: [
+      'What nearby landmark will help the courier find you?',
+      'Paas mein kaunsa landmark hai?',
+      'पास की कोई पहचान बताएं, जैसे कोई दुकान या स्कूल।',
+      'அருகில் உள்ள ஒரு அடையாளத்தைச் சொல்லுங்கள்.',
+    ],
+    city: [
+      'Which city should we use?',
+      'City ka naam kya hai?',
+      'शहर का नाम क्या है?',
+      'நகரத்தின் பெயர் என்ன?',
+    ],
+    pincode: [
+      'Please send a valid six-digit PIN code.',
+      'Sahi 6-digit PIN bhej dein.',
+      'कृपया 6 अंकों का सही पिनकोड भेजें।',
+      'சரியான 6 இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.',
+    ],
+  } as const
+  return say(l, ...prompts[field])
+}
+export function review(l: Lang, action: Action) {
+  const check = say(
+    l,
+    'Reply Yes to confirm, or tell me what to change.',
+    'Confirm karne ke liye Haan likhein, ya correction bhejein.',
+    'पुष्टि के लिए हाँ लिखें या बदलाव बताएं।',
+    'உறுதி செய்ய ஆம் எனப் பதிலளிக்கவும் அல்லது மாற்றத்தைச் சொல்லவும்.',
+  )
+  let detail = ''
+  switch (action.kind) {
+    case 'reattempt': {
+      const when =
+        displayDate(action.payload.date, l) + ' · ' + slotName(l, action.payload.slot) + ' (IST)'
+      detail = say(
+        l,
+        'Schedule another delivery attempt for ' + when + '?',
+        when + ' par delivery dobara schedule karein?',
+        when + ' को डिलीवरी का फिर से प्रयास करें?',
+        when + ' மீண்டும் டெலிவரிக்கு வரலாமா?',
+      )
+      break
+    }
+    case 'address': {
+      const { line1, landmark, city, pincode } = action.payload
+      detail =
+        say(
+          l,
+          'This PIN is serviceable. Update the delivery address?',
+          'PIN serviceable hai. Address update karein?',
+          'इस पिनकोड पर डिलीवरी उपलब्ध है। पता बदलें?',
+          'இந்த அஞ்சல் குறியீட்டில் சேவை உள்ளது. முகவரியை மாற்றவா?',
+        ) +
+        `\n${line1}, ${city} – ${pincode}\n` +
+        say(l, 'Landmark', 'Landmark', 'पहचान', 'அடையாளம்') +
+        ' · ' +
+        landmark
+      break
+    }
+    case 'payment-mode':
+      detail = say(
+        l,
+        'Switch from COD to prepaid? Dellivery will send the payment link. Never share an OTP or PIN here.',
+        'COD se prepaid par switch karein? Dellivery payment link bhejega. Yahan OTP ya PIN kabhi na bhejein.',
+        'नकद की जगह ऑनलाइन भुगतान चुनें? डेलिवरी भुगतान का लिंक भेजेगा। यहाँ OTP या PIN कभी न भेजें।',
+        'பணத்திற்குப் பதிலாக ஆன்லைன் கட்டணத்திற்கு மாறலாமா? டெல்லிவரி இணைப்பை அனுப்பும். OTP அல்லது PIN பகிர வேண்டாம்.',
+      )
+      break
+    case 'rto':
+      detail = say(
+        l,
+        'Return this shipment to the seller and stop delivery attempts?',
+        'Delivery rok kar parcel seller ko wapas bhej dein?',
+        'डिलीवरी रोककर पार्सल विक्रेता को वापस भेजें?',
+        'டெலிவரியை நிறுத்தி பார்சலை விற்பனையாளருக்குத் திருப்பி அனுப்பவா?',
+      )
+      break
+    case 'opt-out':
+      return ''
+  }
+  return detail + '\n' + check
+}
+
+export function completed(l: Lang, action: Action) {
+  switch (action.kind) {
+    case 'reattempt': {
+      const date =
+        displayDate(action.payload.date, l) + ' · ' + slotName(l, action.payload.slot) + ' (IST)'
+      return say(
+        l,
+        'Your next delivery attempt is scheduled for ' + date + '. Thank you!',
+        'Agla delivery attempt schedule ho gaya — ' + date + '. Shukriya!',
+        'डिलीवरी का अगला प्रयास तय हो गया — ' + date + '। धन्यवाद!',
+        'அடுத்த டெலிவரி முயற்சி பதிவு செய்யப்பட்டது — ' + date + '. நன்றி!',
+      )
+    }
+    case 'address':
+      return say(
+        l,
+        'Your delivery address and landmark have been updated. Thank you!',
+        'Delivery address aur landmark update ho gaye. Shukriya!',
+        'डिलीवरी का पता और पहचान बदल दी गई है। धन्यवाद!',
+        'முகவரியும் அடையாளமும் புதுப்பிக்கப்பட்டன. நன்றி!',
+      )
+    case 'payment-mode':
+      return say(
+        l,
+        'Prepaid requested. Dellivery sent the payment link separately. Payment is still pending.',
+        'Prepaid request ho gayi. Dellivery ne payment link alag se bheja hai. Payment abhi pending hai.',
+        'ऑनलाइन भुगतान चुना गया है। डेलिवरी ने लिंक अलग से भेजा है। भुगतान अभी बाकी है।',
+        'ஆன்லைன் கட்டணம் தேர்வு செய்யப்பட்டது. டெல்லிவரி தனியாக இணைப்பை அனுப்பியுள்ளது. பணம் இன்னும் செலுத்தப்படவில்லை.',
+      )
+    case 'rto':
+      return say(
+        l,
+        'Understood. The return to the seller is confirmed. Thank you for letting us know.',
+        'Theek hai. Parcel seller ko wapas bhejne ki pushti ho gayi. Batane ke liye shukriya.',
+        'ठीक है। पार्सल विक्रेता को लौटाने की पुष्टि हो गई है। बताने के लिए धन्यवाद।',
+        'சரி. பார்சலைத் திருப்பி அனுப்புவது உறுதி செய்யப்பட்டது. தெரிவித்ததற்கு நன்றி.',
+      )
+    case 'opt-out':
+      return say(
+        l,
+        'You’re opted out. No more messages.',
+        'Messages band ho gaye. Ab aur message nahi aayenge.',
+        'संदेश बंद कर दिए गए हैं। अब कोई संदेश नहीं भेजा जाएगा।',
+        'செய்திகள் நிறுத்தப்பட்டன. இனி செய்தி அனுப்பப்படாது.',
+      )
+  }
+}
+export const actionLabel: Record<ActionKind, string> = {
+  reattempt: 'Reattempt scheduled',
+  'payment-mode': 'Payment link sent',
+  address: 'Address updated',
+  rto: 'Return confirmed',
+  'opt-out': 'Opted out',
+}
+export function reminder(l: Lang) {
+  return say(
+    l,
+    'One reminder about your missed delivery. Do you need help with it? Reply STOP to opt out.',
+    'Aapki missed delivery ka ek reminder. Kya aapko madad chahiye? Messages band karne ke liye STOP likhein.',
+    'आपकी छूटी हुई डिलीवरी के बारे में एक बार याद दिला रहे हैं। क्या आपको मदद चाहिए? संदेश बंद करने के लिए STOP लिखें।',
+    'டெலிவரி குறித்த ஒரு நினைவூட்டல். உதவி வேண்டுமா? செய்திகளை நிறுத்த STOP என அனுப்புங்கள்.',
+  )
+}
+export function transfer(l: Lang) {
+  return say(
+    l,
+    'I’ve passed this to the delivery team. A person can continue here.',
+    'Maine delivery team ko bata diya hai. Ab team ka member yahan madad kar sakta hai.',
+    'मैंने यह बात डिलीवरी टीम को भेज दी है। अब टीम का सदस्य यहाँ मदद कर सकता है।',
+    'டெலிவரி குழுவுக்கு அனுப்பியுள்ளேன். குழு உறுப்பினர் இங்கே உதவலாம்.',
+  )
+}
+export function checking(l: Lang) {
+  return say(
+    l,
+    'I’m still checking the delivery system. This change isn’t confirmed yet. Please don’t submit it again.',
+    'Delivery system mein check chal raha hai. Abhi confirm nahi hua hai. Dobara submit na karein.',
+    'डिलीवरी सिस्टम में जाँच चल रही है। अभी पुष्टि नहीं हुई है। दोबारा न भेजें।',
+    'டெலிவரி அமைப்பில் சரிபார்க்கிறேன். மாற்றம் இன்னும் உறுதியாகவில்லை. மீண்டும் அனுப்ப வேண்டாம்.',
+  )
+}

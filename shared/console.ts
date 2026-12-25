@@ -1,0 +1,120 @@
+import type { Lang, Slot } from './interpret'
+import type { ActionKind, Phase, Reason, Policy, Address } from './domain'
+
+export interface CaseListItem {
+  id: string
+  awb: string
+  brand: string
+  city: string
+  lang: Lang
+  reason: Reason
+  phase: Phase
+  amount: number
+  attempt: number
+  outcome: string | null
+  failed: string
+  opened: string
+  touched: string
+  replied: boolean
+  reminded: boolean
+  owner: 'me' | 'other' | null
+  status: string
+  name: string
+  latest?: string
+  version: number
+}
+export interface Message {
+  id: string
+  text: string
+  sender: 'customer' | 'agent' | 'operator' | 'system'
+  at: string
+}
+export interface Receipt {
+  id: string
+  kind: ActionKind
+  status: 'verified' | 'blocked' | 'pending' | 'sending' | 'cancelled'
+  attempts: number
+  created: string
+  verified?: string
+  approval: string
+  summary: string
+  error?: string
+  event?: string
+}
+export interface Journal {
+  label: string
+  actor: string
+  at: string
+  detail: string
+}
+export interface Conversation {
+  item: CaseListItem
+  messages: Message[]
+  pending?: string
+  focus?: string
+  remark: string
+  receipts: Receipt[]
+  timeline: Journal[]
+  mode: string
+  hasReply: boolean
+  reminder?: string
+  operatorNeeded: boolean
+  ai: { model: string; ms: number; cost: number; turns: number }[]
+}
+export interface ListResponse {
+  items: CaseListItem[]
+  total: number
+  page: number
+  limit: number
+}
+export interface Snapshot {
+  total: number
+  contacted: number
+  replied: number
+  resolved: number
+  positive: number
+  rate: number | null
+  median: number | null
+  deskMedian: number | null
+  cost: number
+  urgent: number
+  awaiting: number
+  open: number
+  lastSync?: string
+  history: {
+    day: string
+    reports: number
+    repeats: number
+    responded: number
+    rescued: number
+    completed: number
+  }[]
+  reasons: { reason: Reason; count: number }[]
+  outcomes: { outcome: string; count: number }[]
+}
+export interface Profile {
+  admin: boolean
+  policies: Record<string, Policy>
+  ticked?: string
+  lastSync?: string
+  lastSuccess?: string
+}
+export interface ChatState {
+  id: string
+  brand: string
+  awb: string
+  language: Lang
+  languages: Lang[]
+  phase: Phase
+  reason: Reason
+  owner: boolean
+  messages: Message[]
+  proposal?: ActionKind
+  address?: Partial<Address>
+  slot?: Slot
+  date?: string
+  dates: string[]
+  version: number
+  field?: string
+  focus?: string
+}

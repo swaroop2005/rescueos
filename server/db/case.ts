@@ -1,0 +1,79 @@
+import type { Phase, Policy, Reason } from '../../shared/domain'
+import { policyFor } from '../agent/policy'
+import type { CaseInfo } from '../agent/copy'
+import type { State } from '../agent/engine'
+import { sql } from './client'
+import { scope, type Connection } from './intake'
+
+export type Access =
+  | { kind: 'eval' }
+  | { kind: 'demo'; tenant: string; viewer: string; admin: boolean }
+  | { kind: 'chat'; tenant: string }
+export class KnownError extends Error {
+  constructor(
+    public code: string,
+    public status: 400 | 403 | 404 | 409 | 410 | 429 | 503,
+  ) {
+    super(code)
+  }
+}
+export type CaseRow = {
+  tenant: string
+  id: string
+  awb: string
+  reason: Reason
+  remark: string
+  brand: string
+  city: string
+  kind: 'eval' | 'demo'
+  credential: string | null
+  lang: State['lang']
+  state: string
+  phase: Phase
+  policy?: Policy
+  version: number
+  contact: string
+  owner: string | null
+  private_to: string | null
+  processing: string | null
+  leased: boolean
+  suppressed: boolean
+  outcome: string | null
+}
+export type Loaded = CaseRow & { snapshot: State; info: CaseInfo }
+export async function load(ctx: Connection, id: string, access: Access): Promise<Loaded> {
+  const criteria =
+    access.kind === 'eval'
+      ? sql`t.kind='eval' and t.expires_at>now()`
+      : sql`t.kind='demo' and t.id=${access.tenant}`
+  const row = await ctx.db
+    .one<CaseRow>(sql`select c.tenant,c.id,c.awb,c.lang,c.state,c.phase,c.version,c.outcome,
+  c.owner,c.private_to,c.processing,c.lease_until>now() as leased, e.reason,e.remark,s.brand,s.city,
+  s.contact,t.kind,t.credential,b.policy,o.contact is not null as suppressed
+  from rescue.conversations c join rescue.tenants t on t.id=c.tenant
+  join rescue.shipments s using(tenant,awb)
+  join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr
+  left join rescue.brand_policies b on b.tenant=c.tenant and b.brand=s.brand
+  left join rescue.opt_outs o on o.tenant=c.tenant and o.contact=s.contact
+  where c.id=${id} and ${criteria}`)
+  if (
+    !row ||
+    (access.kind === 'demo' && !access.admin && row.private_to && row.private_to !== access.viewer)
+  )
+    throw new KnownError('NOT_FOUND', 404)
+  const info = {
+    reason: row.reason,
+    remark: row.remark,
+    brand: row.brand,
+    city: row.city,
+    awb: row.awb,
+    policy: policyFor(row.brand, row.policy),
+  }
+  const snapshot = await ctx.vault.open<State>(scope(row.tenant, id, 'state'), row.state)
+  return { ...row, snapshot, info }
+}
+export async function resolveKey(ctx: Connection, session: Loaded) {
+  if (session.kind === 'demo') return ctx.env.DEMO_TMS_KEY
+  if (!session.credential) throw new KnownError('EXPIRED', 410)
+  return ctx.vault.open<string>(session.tenant, session.credential)
+}

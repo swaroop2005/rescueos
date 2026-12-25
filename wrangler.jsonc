@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rescueos",
+  "main": "server/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "services": [{ "binding": "MCP", "service": "rescueos-intelligence" }],
+  "hyperdrive": [{ "binding": "DB", "id": "YOUR_HYPERDRIVE_ID" }],
+  "triggers": {"crons":["* * * * *"]},
+  "vars": { "EVAL_ENABLED": "true" }
+}

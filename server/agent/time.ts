@@ -1,0 +1,173 @@
+import type { Lang, Slot } from '../../shared/interpret'
+
+export const dayMs = 86400000
+const ist = 19800000
+export const businessDate = (now: number, offset = 0) =>
+  new Date(now + ist + offset * dayMs).toISOString().slice(0, 10)
+export function allowedDate(date: string, now: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+  const t = Date.parse(date)
+  return (
+    Number.isFinite(t) &&
+    new Date(t).toISOString().startsWith(date) &&
+    date >= businessDate(now) &&
+    date <= businessDate(now, 3) &&
+    new Date(t).getUTCDay() !== 0
+  )
+}
+export function availableDates(now: number) {
+  return [0, 1, 2, 3].map((d) => businessDate(now, d)).filter((date) => allowedDate(date, now))
+}
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export function displayDate(date: string, language: Lang) {
+  const d = new Date(date)
+  if (!Number.isFinite(d.getTime())) return date
+  if (language === 'hi' || language === 'ta') {
+    return new Intl.DateTimeFormat(language === 'hi' ? 'hi-IN' : 'ta-IN', {
+      timeZone: 'UTC',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(d)
+  }
+  return `${weekdays[d.getUTCDay()]}, ${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+}
+
+export function normalize(value: string) {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '')
+    .replace(/[०-९]/gu, (ch) => String(ch.charCodeAt(0) - 0x966))
+    .replace(/[௦-௯]/gu, (ch) => String(ch.charCodeAt(0) - 0xbe6))
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/gu, ' ')
+    .trim()
+}
+const relative =
+  /\b(day\s+after\s+(?:tomorrow|tom+o?r+ow|tmrw|tom)|parso+n?|parson|parsu|narso|aaj|aj|today|kal|tom+o+r*ow|tomm?or+o?w|tom+|tmr+w?|tmrw|2moro|tomo|innaiku|iniku|naala?ikku|naalai|nalai|naalaiki|naaliki|naliku|indru|naalai marunaal|marunaal|in (?:one|two|three|four|five|[0-9]+) days?)\b|नरसों|परसों?|परसो|कल|आज|नरसो|நாளை\s*மறுநாள்|நாளைக்கு மிக அடுத்த நாள்|நாளைக்கு|நாளை|இன்று|இன்னைக்கு|மறுநாள்/giu
+const dayNames = [
+  /\b(sun(day)?|ravivaar|ravivar|itwar)\b|रविवार|ஞாயிறு/,
+  /\b(mon(day)?|somvaar|somvar)\b|सोमवार|திங்கள்/,
+  /\b(tue(s(day)?)?|mangalvaar|mangalvar)\b|मंगलवार|செவ்வாய்/,
+  /\b(wed(nesday)?|budhwar|budhvar)\b|बुधवार|புதன்/,
+  /\b(thu(rs(day)?)?|guruvaar|guruwar)\b|गुरुवार|बृहस्पतिवार|வியாழன்/,
+  /\b(fri(day)?|shukravar|shukrawar)\b|शुक्रवार|வெள்ளி/,
+  /\b(sat(urday)?|shanivar|shaniwar)\b|शनिवार|சனி/,
+]
+const timeWords =
+  /\b(morn(?:ing)?|sub+a+h?|savere|savera|kaalai|kalai|kaalaila|kalaile|kaalail[aey]|afternoon|after\s?noon|noon|dopah?ar|dupah?ar|dopeh[ae]r|dopher|dupehar|dopaher|madhiya?m|mathiya?m|evening|eve|evng|sha+m|sa+m|saanjh|ma+lai|saayanthiram|sayangalam)\b|सुबह|सवेरे|दोपहर|शाम|காலை|மதியம்|பிற்பகல்|மாலை|சாயங்காலம்/giu
+type Choice<T> = { value?: T; conflict?: boolean; denied?: T }
+const alternative = /\b(or|ya|either|aur|and)\b|या |அல்லது|மற்றும்/i
+function choose<T>(text: string, matches: { at: number; end: number; value: T }[]): Choice<T> {
+  const possible: T[] = []
+  let denied: T | undefined
+  let previousEnd = 0
+  for (const { at, end, value } of matches.sort((a, b) => a.at - b.at)) {
+    const before = text.slice(previousEnd, at)
+    const after = text.slice(end)
+    previousEnd = end
+    if (
+      /(?:\bnot|\bdon'?t|\bno more|\binstead of|\bexcept|\bavoid)\s+(?:in the\s+|on\s+)?$/.test(
+        before,
+      ) ||
+      /^\s*(?:(?:ko |mein |is |will |does )?(?:nahi|nahin|mat\b|not possible|won't|doesn't|unavailable|not available)|नहीं|मत |வேண்டாம்|முடியாது|illa\b)/i.test(
+        after,
+      )
+    ) {
+      denied = value
+      continue
+    }
+    if (
+      !alternative.test(before) &&
+      /[,;]|\b(?:instead|rather|actually|sorry|change|make it|but|no)\b|बल्कि|नहीं|பதிலாக/.test(
+        before,
+      )
+    )
+      possible.length = 0
+    if (!possible.includes(value)) possible.push(value)
+  }
+  if (possible.length > 1) return { conflict: true, denied }
+  return { value: possible[0], denied }
+}
+function relativeOffset(token: string) {
+  if (/^(aaj|aj|today|आज|இன்று|இன்னைக்கு|innaiku|iniku|indru)$/.test(token)) return 0
+  if (/^(day|par|पर|மறுநாள்|நாளை\s*மறுநாள்|marunaal)/.test(token)) return 2
+  if (/^(narso|नरस)/.test(token)) return 3
+  if (token.startsWith('in ')) {
+    const n = token.split(' ')[1]!
+    return (
+      ({ one: 1, two: 2, three: 3, four: 4, five: 5 } as Record<string, number>)[n] ??
+      Math.min(366, Number(n))
+    )
+  }
+  return 1
+}
+export function readTime(text: string, now: number) {
+  const today = businessDate(now)
+  const year = Number(today.slice(0, 4))
+  const dates: { at: number; end: number; value: string }[] = []
+  const times: { at: number; end: number; value: Slot }[] = []
+  const parseDate = (m: RegExpExecArray, d: string, mo: string, y?: string) => {
+    const mm = mo.padStart(2, '0'),
+      dd = d.padStart(2, '0')
+    const yyyy = y
+      ? y.length === 2
+        ? '20' + y
+        : y
+      : year + (today.slice(5, 7) === '12' && mm === '01' ? 1 : 0)
+    dates.push({ at: m.index, end: m.index + m[0].length, value: `${yyyy}-${mm}-${dd}` })
+  }
+  for (const m of text.matchAll(
+    /\b(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?)\b/g,
+  )) {
+    if (m[1]) parseDate(m, m[3]!, m[2]!, m[1])
+    else parseDate(m, m[4]!, m[5]!, m[6])
+  }
+  for (const m of text.matchAll(
+    /\b(?:(\d{1,2})(?:st|nd|rd|th)?\s*(?:of )?((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6})|((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6})\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s+(\d{4}))?\b/g,
+  )) {
+    const mo = months.findIndex((name) => name.toLowerCase() === (m[2] ?? m[3])?.slice(0, 3))
+    if (mo >= 0) parseDate(m, (m[1] ?? m[4])!, String(mo + 1), m[5])
+  }
+  for (const m of text.matchAll(relative))
+    dates.push({
+      at: m.index,
+      end: m.index + m[0].length,
+      value: businessDate(now, relativeOffset(m[0])),
+    })
+  const weekday = new Date(today).getUTCDay()
+  for (const [n, rx] of dayNames.entries()) {
+    const m = text.match(rx)
+    if (m && m.index !== undefined) {
+      const offset = (n - weekday + 7) % 7
+      dates.push({
+        at: m.index,
+        end: m.index + m[0].length,
+        value: businessDate(now, offset || (/next /.test(text) ? 7 : 0)),
+      })
+    }
+  }
+  for (const m of text.matchAll(timeWords)) {
+    const value: Slot = /^(morn|sub|sav|k[a]+l|सुबह|सवेरे|காலை)/.test(m[0])
+      ? 'morning'
+      : /^(after|noon|d[ou]|m[ae][dt]|दोपहर|மதியம்|பிற்பகல்)/.test(m[0])
+        ? 'afternoon'
+        : 'evening'
+    times.push({ at: m.index, end: m.index + m[0].length, value })
+  }
+  const date = choose(text, dates),
+    slot = choose(text, times)
+  const invalid =
+    /\b(yesterday|next (?:week|month)|next weekend|last (?:week|night)|week after|ag(le|la) hafte)\b|पिछले|अगले हफ्ते|நேற்று|அடுத்த வார/.test(
+      text,
+    )
+  const unsupported = /\b(?:night|midnight|ra+th?|late night)\b|रात|இரவு/.test(text)
+  const exact =
+    /\b(?:[0-2]?\d(?::[0-5]\d)?\s*(?:am|pm|baje|o'clock)|(?:[01]\d|2[0-3]):[0-5]\d)\b|बजे|மணி/.test(
+      text,
+    )
+  return { date, slot, invalid, unsupported, exact }
+}

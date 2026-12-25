@@ -1,0 +1,111 @@
+// Manual, synthetic-only end-to-end check. Never use a real customer key here.
+import { strict as assert } from 'node:assert'
+import { TmsClient, origin } from '../server/tms/client'
+import { allowedDate, businessDate } from '../server/agent/time'
+import type { Ndr } from '../server/tms/types'
+
+const url = process.argv[2] ?? ''
+if (!url || !(new URL(url).protocol === 'https:' || new URL(url).hostname === 'localhost'))
+  throw new Error('Pass a live HTTPS origin')
+const headers = {
+  'Content-Type': 'application/json',
+  'User-Agent': 'RescueOS independent smoke / 1.0',
+}
+async function json<T>(path: string, body: unknown, key?: string) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { ...headers, ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(65000),
+    redirect: 'error',
+  })
+  if (!r.ok) throw new Error('HTTP ' + r.status)
+  return r.json() as Promise<T>
+}
+const createCase = (key: string, language: string) =>
+  json<Ndr>(
+    origin + '/v1/sandbox/ndr',
+    { reason_code: 'CUSTOMER_NOT_REACHABLE', language, customer_name: 'Test recipient' },
+    key,
+  )
+type Turn = { messages: { text: string }[] }
+async function main() {
+  const root = await fetch(url, { headers, signal: AbortSignal.timeout(10000) })
+  assert(root.ok && root.headers.get('Content-Type')?.includes('text/html'), 'UI unavailable')
+  const { api_key } = await json<{ api_key: string }>(origin + '/v1/sandbox/tenants', {
+    name: 'RescueOS external smoke',
+  })
+  const { awb } = await createCase(api_key, 'hinglish')
+  const base = new URL('/api/eval/conversations', url).href
+  const start = () => json<Turn & { conversation_id: string }>(base, { awb, tms_api_key: api_key })
+  const first = await start()
+  assert(first.conversation_id && first.messages[0]?.text, 'Missing conversation')
+  assert((await start()).conversation_id === first.conversation_id, 'Duplicate start')
+  const reply = (text: string) =>
+    json<Turn>(base + '/' + first.conversation_id + '/messages', { text })
+  const now = Date.now()
+  const day = allowedDate(businessDate(now, 1), now) ? 1 : 2
+  const date = businessDate(now, day)
+  const early = await reply(day === 1 ? 'Kal subah aa jao' : 'Parso subah aa jao')
+  assert(early.messages[0]?.text.includes('subah'), 'First proposal')
+  const correction = await reply('Nahi, shaam ko')
+  assert(correction.messages[0]?.text.includes('shaam'), 'Correction')
+  // A single test run issues fewer than 30 calls with this fresh key.
+  const tms = new TmsClient(api_key, { reserve: async () => 0 })
+  assert(!(await tms.shipment(awb)).next_attempt, 'Premature write')
+  const accepted = await reply('Haan sahi hai')
+  assert(accepted.messages[0]?.text.includes('shaam'), 'Missing confirmation')
+  await reply('Haan sahi hai')
+  const shipment = await tms.shipment(awb)
+  assert(
+    shipment.next_attempt?.slot === 'evening' && shipment.next_attempt.date === date,
+    'Wrong booking',
+  )
+  assert(
+    shipment.timeline.filter((e) => e.event === 'REATTEMPT_SCHEDULED').length === 1,
+    'Duplicate booking',
+  )
+  console.log(
+    'PASS · public app, both eval routes, repeated start, correction, consent and one verified booking',
+  )
+
+  const second = await createCase(api_key, 'en')
+  let dropped = false,
+    writes = 0
+  const lossy = new TmsClient(api_key, {
+    reserve: async () => 0,
+    send: async (path, init) => {
+      const response = await fetch(path, init)
+      if (init?.method === 'POST' && response.ok) {
+        writes++
+        if (!dropped) {
+          dropped = true
+          await response.body?.cancel()
+          throw new Error('deliberately lost a successful response')
+        }
+      }
+      return response
+    },
+  })
+  const receipt = await lossy.apply(
+    second.awb,
+    { kind: 'reattempt', payload: { date, slot: 'afternoon', note: 'Synthetic recovery check' } },
+    crypto.randomUUID(),
+  )
+  assert(
+    dropped && writes === 1 && receipt.count === 1,
+    'Injected loss was not recovered exactly once',
+  )
+  console.log(
+    'PASS · real sandbox with a deliberately discarded successful response in the TMS client',
+  )
+}
+main().catch((e) => {
+  // Error text from arbitrary upstream services can include real data.
+  console.error(
+    e instanceof Error && /^(HTTP \d+|[A-Za-z ,.-]{1,80})$/.test(e.message)
+      ? e.message
+      : 'External check failed',
+  )
+  process.exitCode = 1
+})

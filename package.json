@@ -1,0 +1,58 @@
+{
+  "name": "rescueos",
+  "description": "WhatsApp-style recovery for the Dellivery NDR sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "check": "tsc --noEmit",
+    "deploy:mcp": "wrangler deploy -c mcp/wrangler.jsonc",
+    "deploy": "npm run build && wrangler deploy",
+    "format": "prettier --write src server mcp/*.ts tests evaluation scripts",
+    "evaluate": "tsx evaluation/run.ts",
+    "smoke": "tsx scripts/live-smoke.ts",
+    "scan": "node scripts/scan.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/noto-sans-devanagari": "^6.0.0",
+    "@fontsource-variable/noto-sans-tamil": "^6.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@tanstack/react-table": "^8.21.3",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.5",
+    "lucide-react": "^1.96.0",
+    "pg": "^8.23.1",
+    "radix-ui": "^1.9.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "5.9",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,64 @@
+import { analyze } from './agent/mcp'
+import { decide, stopped } from './agent/engine'
+import { normalize } from './agent/time'
+import { isOptOut, identify, command } from './agent/understand'
+import { checking, transfer } from './agent/copy'
+import { claim, finish, recordOnly } from './db/conversations'
+import { KnownError, load, resolveKey, type Access } from './db/case'
+import { runOperation } from './db/actions'
+import type { Connection } from './db/intake'
+import { client } from './tms/limit'
+import { sql } from './db/client'
+
+const messages = (text = '') => ({ messages: text ? [{ text }] : [] })
+
+export async function turn(
+  ctx: Connection,
+  id: string,
+  access: Access,
+  text: string,
+  source?: string,
+) {
+  const urgent = isOptOut(text)
+  const row = await load(ctx, id, access)
+  if (row.suppressed || row.phase === 'opted_out') return messages()
+  if (!urgent && row.leased) throw new KnownError('TURN_IN_PROGRESS', 409)
+  if (!urgent && row.phase === 'closed') return messages()
+  // A repeated positive confirmation after a terminal state is a read, never a new booking.
+  if (!urgent && row.phase === 'resolved' && command(normalize(text)).yes) return messages()
+  const lock = await claim(ctx, row, text, urgent, source)
+  if (!lock) {
+    if (
+      source &&
+      (await ctx.db.one(
+        sql`select 1 from rescue.messages where tenant=${row.tenant} and conversation=${id} and source_id=${'in:' + source}`,
+      ))
+    )
+      return messages()
+    throw new KnownError('RETRY_TURN', 409)
+  }
+  const tms = client(ctx.db, row.tenant, await resolveKey(ctx, row))
+  const state = { ...row.snapshot, lang: identify(text, row.lang) }
+  let d
+  if (urgent) d = stopped(state)
+  else if (row.owner || row.phase === 'human') {
+    d = recordOnly(state, 'human', 'Routed to operator')
+  } else if (
+    row.phase === 'syncing' ||
+    (row.phase === 'resolved' && ['reattempt', 'rto'].includes(row.outcome ?? ''))
+  ) {
+    d = recordOnly(state, 'human', 'Customer follow-up needs review')
+    d.text = transfer(state.lang)
+  } else {
+    d = await decide(row.info, state, text, {
+      now: Date.now(),
+      serviceable: (pin) => tms.serviceable(pin),
+      analyze: (input) => analyze(ctx.env.MCP, input),
+    })
+  }
+  const committed = await finish(ctx, row, lock, d)
+  if (!committed) return messages()
+  if (!committed.op) return messages(d.text)
+  const reply = await runOperation(ctx, id, access, committed.op)
+  return messages(urgent ? d.text : reply || checking(d.state.lang))
+}
