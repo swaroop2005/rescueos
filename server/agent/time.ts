@@ -19,6 +19,30 @@ export function availableDates(now: number) {
   return [0, 1, 2, 3].map((d) => businessDate(now, d)).filter((date) => allowedDate(date, now))
 }
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// Keep the recognised vocabulary identical in either word order. Digits in
+// Devanagari and Tamil have already been normalised in normalize().
+const monthIndex = new Map<string, number>()
+;[
+  'jan january जनवरी ஜனவரி',
+  'feb february फरवरी फ़रवरी பிப்ரவரி',
+  'mar march मार्च மார்ச்',
+  'apr april अप्रैल ஏப்ரல்',
+  'may मई மே',
+  'jun june जून ஜூன்',
+  'jul july जुलाई ஜூலை',
+  'aug august अगस्त ஆகஸ்ட்',
+  'sep sept september सितंबर सितम्बर செப்டம்பர்',
+  'oct october अक्टूबर अक्तूबर அக்டோபர்',
+  'nov november नवंबर नवम्बर நவम्बर நவம்பர்',
+  'dec december दिसंबर दिसम्बर டிசம்பர்',
+].forEach((values, i) =>
+  values.split(' ').forEach((name) => monthIndex.set(name.normalize('NFKC'), i + 1)),
+)
+const monthNames = [...monthIndex.keys()].join('|')
+const dateWithMonth = new RegExp(
+  String.raw`(?<![\p{L}\p{M}\d])(?:(\d{1,2})(?:st|nd|rd|th)?\s*(?:of )?(${monthNames})|(${monthNames})\.?\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s+(\d{4}))?(?![\p{L}\p{M}\d])`,
+  'gu',
+)
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export function displayDate(date: string, language: Lang) {
   const d = new Date(date)
@@ -47,7 +71,7 @@ export function normalize(value: string) {
     .trim()
 }
 const relative =
-  /\b(day\s+after(?:\s+(?:tomorrow|tom+o?r+ow|tmrw|tom))?(?!\s+(?:that|next|delivery))|parso+n?|parson|parsu|narso|aaj|aj|today|kal|tom+o+r*ow|tomm?or+o?w|tom+|tmr+w?|tmrw|2moro|tomo|innaiku|iniku|naala?ikku|naalai marunaal|naalai|nalai|naalaiki|naaliki|naliku|indru|marunaal|(?:in|after) (?:one|two|three|four|five|[0-9]+) days?)\b|नरसों|परसों?|परसो|कल|आज|नरसो|நாளை\s*மறுநாள்|நாளைக்கு மிக அடுத்த நாள்|நாளைக்கு|நாளை|இன்று|இன்னைக்கு|மறுநாள்/giu
+  /\b(day\s+after(?:\s+(?:tomorrow|tom+o?r+ow|tmrw|tom))?(?!\s+(?:that|next|delivery))|parso+n?|parson|parsu|narso|aaj|aj|today|this(?= (?:morning|afternoon|evening|noon)\b)|kal|tom+o+r*ow|tomm?or+o?w|tom+|tmr+w?|tmrw|2moro|tomo|innaiku|iniku|naala?ikk?u|naalai marunaal|naalai|nalai|naalaiki|naaliki|naliku|indru|marunaal|(?:in|after) (?:one|two|three|four|five|[0-9]+) days?)\b|नरसों|परसों?|परसो|कल|आज|नरसो|நாளை\s*மறுநாள்|நாளைக்கு மிக அடுத்த நாள்|நாளைக்கு|நாளை|இன்று|இன்னைக்கு|மறுநாள்/giu
 const dayNames = [
   /\b(sun(day)?|ravivaar|ravivar|itwar)\b|रविवार|ஞாயிறு/,
   /\b(mon(day)?|somvaar|somvar)\b|सोमवार|திங்கள்/,
@@ -58,7 +82,7 @@ const dayNames = [
   /\b(sat(urday)?|shanivar|shaniwar)\b|शनिवार|சனி/,
 ]
 const timeWords =
-  /\b(morn(?:ing)?|sub+a+h?|savere|savera|kaalai|kalai|kaalaila|kalaile|kaalail[aey]|afternoon|after\s?noon|noon|dopah?ar|dupah?ar|dopeh[ae]r|dopher|dupehar|dopaher|madhiya?m|mathiya?m|evening|eve|evng|sha+m|sa+m|saanjh|ma+lai|saayanthiram|sayangalam)\b|सुबह|सवेरे|दोपहर|शाम|காலை|மதியம்|பிற்பகல்|மாலை|சாயங்காலம்/giu
+  /\b(morn(?:ing)?|sub+a+h?|subha|savere|savera|kaalai|kalai|kaalaila|kalaile|kaalail[aey]|afternoon|after\s?noon|noon|dopah?ar|dupah?ar|dopeh[ae]r|dopher|dupehar|dopaher|madhiya?m|mathiya?m|evening|eve|evng|sha+m|sa+m|saanjh|ma+lai|saayanthiram|sayangalam)\b|सुबह|सवेरे|दोपहर|शाम|காலை|மதியம்|பிற்பகல்|மாலை|சாயங்காலம்/giu
 type Choice<T> = { value?: T; conflict?: boolean; denied?: T }
 const alternative = /\b(or|ya|either|aur|and)\b|या |அல்லது|மற்றும்/i
 function choose<T>(text: string, matches: { at: number; end: number; value: T }[]): Choice<T> {
@@ -99,7 +123,7 @@ function choose<T>(text: string, matches: { at: number; end: number; value: T }[
   return { value: possible[0], denied }
 }
 function relativeOffset(token: string) {
-  if (/^(aaj|aj|today|आज|இன்று|இன்னைக்கு|innaiku|iniku|indru)$/.test(token)) return 0
+  if (/^(aaj|aj|today|this|आज|இன்று|இன்னைக்கு|innaiku|iniku|indru)$/.test(token)) return 0
   if (/^(day|par|पर|மறுநாள்|நாளை\s*மறுநாள்|naalai marunaal|marunaal)/.test(token)) return 2
   if (/^(narso|नरस)/.test(token)) return 3
   if (/^(?:in|after) /.test(token)) {
@@ -118,7 +142,7 @@ function availability(text: string) {
   const conditions =
     /\b(?:if(?! (?:possible|available|convenient)\b)|maybe|perhaps|might|possibly|not sure|let me (?:ask|check|think)|i need to check|probably|can't promise|only on condition|agar|shayad|dekhte hain)\b|शायद|अगर|पता नहीं|ஒருவேளை|தெரியவில்லை|நிச்சயமில்லை/u
   const absent =
-    /\b(?:i(?:'m| am| will be| was)|we(?:'re| are| will be| were)|will be|still|am|be) (?:away|busy|out(?: of town)?|travell?ing|at work|not (?:free|home|around|in|available))\b|\b(?:out of (?:town|station)|not (?:at home|free)|won't be (?:in|home|around)|ghar (?:pe|par|mein) (?:nahi|nhi|nahin)|bahar (?:hu|hoon|hun)|available nahi|busy (?:hu|hoon|hun))\b|घर (?:पे|पर|में) (?:नहीं|नही)|बाहर (?:हूँ|हूं|रहूँगा)|(?:வீட்டில்|ஊரில்) (?:இல்லை|இருக்க மாட்டேன்)|முடியாது/u
+    /\b(?:not possible|does not work|will not work|cannot make it|will not be (?:at )?home)\b|\b(?:i(?:'m| am| will be| was)|we(?:'re| are| will be| were)|will be|still|am|be) (?:away|busy|out(?: of town)?|travell?ing|at work|not (?:free|home|around|in|available))\b|\b(?:out of (?:town|station)|not (?:at home|free)|won't be (?:in|home|around)|ghar (?:pe|par|mein) (?:nahi|nhi|nahin)|bahar (?:hu|hoon|hun)|available nahi|busy (?:hu|hoon|hun))\b|घर (?:पे|पर|में) (?:नहीं|नही)|बाहर (?:हूँ|हूं|रहूँगा)|(?:வீட்டில்|ஊரில்) (?:இல்லை|இருக்க மாட்டேன்)|முடியாது/u
   const history =
     /\b(?:yesterday|last (?:week|night)|wasn't home|was unavailable|was busy|missed the delivery)\b|पिछले|நேற்று/u
   const parts = text.split(/(?:[!;।?]|\.(?!\d)|,(?!\d)|\b(?:but|however|lekin|magar)\b|लेकिन|ஆனால்)/u)
@@ -160,11 +184,9 @@ export function readTime(raw: string, now: number) {
     if (m[1]) parseDate(m, m[3]!, m[2]!, m[1])
     else parseDate(m, m[4]!, m[5]!, m[6])
   }
-  for (const m of text.matchAll(
-    /\b(?:(\d{1,2})(?:st|nd|rd|th)?\s*(?:of )?((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6})|((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6})\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s+(\d{4}))?\b/g,
-  )) {
-    const mo = months.findIndex((name) => name.toLowerCase() === (m[2] ?? m[3])?.slice(0, 3))
-    if (mo >= 0) parseDate(m, (m[1] ?? m[4])!, String(mo + 1), m[5])
+  for (const m of text.matchAll(dateWithMonth)) {
+    const mo = monthIndex.get((m[2] ?? m[3])!)
+    if (mo) parseDate(m, (m[1] ?? m[4])!, String(mo), m[5])
   }
   // A bare ordinal is a date only in a calendar context. Skip ordinals in a
   // previously parsed month expression and street or floor numbers.
@@ -218,6 +240,9 @@ export function readTime(raw: string, now: number) {
     )
   const unsupported = /\b(?:night|midnight|ra+th?|late night)\b|रात|இரவு/.test(text)
   const exact =
+    /\b(?:at|before|after|between|around|by) (?:[01]?\d|2[0-3])\b(?!\s*(?:days?|weeks?|minutes?|hours?|[/-]\d|(?:st|nd|rd|th)\b))/.test(
+      text,
+    ) ||
     /\b(?:[0-2]?\d(?::[0-5]\d)?\s*(?:am|pm|baje|o'clock)|(?:[01]\d|2[0-3]):[0-5]\d)\b|बजे|மணி/.test(
       text,
     )

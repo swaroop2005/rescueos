@@ -313,3 +313,112 @@ describe('flag a mismatch before any payment or return', () => {
     expect(d.state.queue).toEqual([])
   })
 })
+
+describe('opt-out in a longer message', () => {
+  it.each([
+    'STOP thank you',
+    'STOP. I never ordered this.',
+    'Please, STOP!',
+    'No, please stop.',
+    'No thanks. STOP',
+    'STOP. Please cancel my order',
+    'STOP 🙏',
+    'STOP 🛑',
+    'Stop, now.',
+    'ENOUGH! Unsubscribe.',
+    'opt me out',
+    'S.T.O.P.',
+    'बस, STOP',
+    'अब मैसेज भेजना बंद कीजिए',
+    'மெசேஜ் அனுப்புவதை நிறுத்துங்கள்',
+    'நிறுத்தவும்',
+  ])('stands on its own and clears a pending delivery · %s', async (text) => {
+    const c = chat()
+    await c.send('tomorrow evening')
+    const d = await c.send(text)
+    expect(d.execute?.kind).toBe('opt-out')
+    expect(d.state.proposal).toBeUndefined()
+  })
+  it.each([
+    'How do I stop these messages if I change my mind?',
+    'What does STOP mean?',
+    'If I say STOP, will the order be cancelled?',
+    'Flat 3, opposite the bus stop. Chennai 600020',
+    'Please stop by after lunch',
+    'I did not say STOP.',
+    'Do not stop sending me messages',
+  ])('does not treat a question or location as a command · %s', (text) =>
+    expect(isOptOut(text)).toBe(false),
+  )
+  it.each([
+    'Please let me speak to a person',
+    'Can I talk to a real person?',
+    'Can you connect me to support?',
+    'Is there someone I can speak with?',
+    'Could I get a callback from your team?',
+    'support se baat karni hai',
+    'मुझे आपकी टीम से बात करनी है',
+  ])('identifies an explicit request for human help · %s', async (text) => {
+    const d = await chat().send(text)
+    expect(d.phase).toBe('human')
+    expect(d.execute).toBeUndefined()
+  })
+})
+
+describe('calendar edits across languages', () => {
+  it.each([
+    ['Tuesday evening', 22, 'evening'],
+    ['Tomorrow morning is not possible, please come day after tomorrow evening', 23, 'evening'],
+    ['कल सुबह नहीं, बुधवार शाम को आना', 23, 'evening'],
+    ['kal subha aa sakte ho?', 22, 'morning'],
+    ['naalaiku evening vaanga', 22, 'evening'],
+    ['naalaikku madhiyam vaanga', 22, 'afternoon'],
+    ['आज दोपहर', 21, 'afternoon'],
+    ['this afternoon', 21, 'afternoon'],
+    ['Can you bring it this evening?', 21, 'evening'],
+    ['२३ दिसंबर शाम को आइए', 23, 'evening'],
+    ['24 दिसम्बर दोपहर को', 24, 'afternoon'],
+    ['டிசம்பர் 23 மாலை வாருங்கள்', 23, 'evening'],
+    ['௨௨ டிசம்பர் காலை வரவும்', 22, 'morning'],
+    ['Tuesday the 22nd in the afternoon', 22, 'afternoon'],
+    ['22/12 afternoon please', 22, 'afternoon'],
+    ['23.12.26 evening', 23, 'evening'],
+  ] as const)('proposes an exact date and slot · %s', async (text, day, slot) => {
+    const d = await chat().send(text)
+    expect(d.state.proposal).toMatchObject({
+      kind: 'reattempt',
+      payload: { date: '2026-12-' + day, slot },
+    })
+    expect(d.execute).toBeUndefined()
+  })
+  it.each([
+    'Make it Wednesday at 6 instead',
+    'Tuesday after 5 please',
+    'Actually on Wednesday between 3 and 5',
+    'before 11 only',
+    'Not before 5',
+    'Come between 4-6 tomorrow',
+    'Actually 7:15',
+    'after 6 pm tomorrow',
+    'कल सुबह १० बजे ही आना',
+    'நாளை 6 மணிக்கு வரவும்',
+    'tomorrow afternoon or Thursday morning',
+    'on the 25th of December',
+    'on the 31st of February',
+    'Sunday morning',
+    'Next month',
+    'next week Tuesday',
+    '27 दिसंबर को',
+    'டிசம்பர் 27 காலை',
+  ])(
+    'never reuses a stale window after a new exact hour, conflict or invalid date · %s',
+    async (text) => {
+      const c = chat()
+      await c.send('Tuesday morning')
+      const d = await c.send(text)
+      expect(d.execute).toBeUndefined()
+      expect(d.state.proposal).toBeUndefined()
+      expect((await c.send('yes')).execute).toBeUndefined()
+    },
+  )
+})

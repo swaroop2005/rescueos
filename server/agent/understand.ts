@@ -67,6 +67,22 @@ export function isOptOut(value: string) {
   const t = normalize(value)
     .replace(/[.!,।?;:]+$/u, '')
     .trim()
+  // A standalone command is decisive even if another sentence asks to
+  // return the order. A quoted word, location or question is not a command.
+  const clause =
+    /^(?:(?:please|pls|kindly|plz) )?(?:stop|s\.t\.o\.p|unsubscribe|opt[- ]?(?:me )?out|நிறுத்தவும்|நிறுத்துங்கள்)(?: please| now| thanks?| thank you)?(?:\s*(?:🙏|✋|🛑|🚫)(?:\p{Emoji_Modifier})?)?$/u
+  const separate = t.split(/[.!;।]+/u).some((sentence) => {
+    const value = sentence.trim().replace(/^(?:no(?: thanks)?|please|okay|enough|बस)\s*,\s*/u, '')
+    return clause.test(value) || /^stop,\s*(?:now|thanks?|please|thank you)$/u.test(value)
+  })
+  if (clause.test(t) || separate) return true
+  if (
+    /^(?:what (?:does|will|if)|how (?:can|do|could|would) i|where (?:do|can) i|if i (?:say|text|send))\b/u.test(
+      t,
+    ) &&
+    /\b(?:stop|unsubscribe|opt[- ]?out)\b/u.test(t)
+  )
+    return false
   if (
     /^(?:(?:please|plz|kindly|pls) )?(?:stop|s t o p|end|quit|unsubscribe|opt[- ]?out|remove me|unsub)(?: now| please| pls| all| it)?$/i.test(
       t,
@@ -113,6 +129,12 @@ export function financial(t: string) {
   )
 }
 export function askHuman(t: string) {
+  if (
+    /\b(?:(?:speak|talk|chat) (?:with|to) (?:a |some |another |the )?(?:person|human|team|staff|support)|someone i (?:can|could) (?:speak|talk) (?:to|with)|(?:get|request|need|want) (?:a )?call ?back|support se baat|team se baat)\b/u.test(
+      t,
+    )
+  )
+    return true
   if (disputesReport(t)) {
     t = t.replace(/\bagent(?= (?:never|did not|didn't|didnt|ne)\b)|एजेंट(?= ने )/gu, '')
   }
