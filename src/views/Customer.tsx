@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { Address } from '../../shared/domain'
 import type { ChatState, Message } from '../../shared/console'
-import { slots, type Lang, type Slot } from '../../shared/interpret'
+import { slots, type Lang, type Slot } from '../../shared/language'
 import { say, slotName } from '../../server/agent/copy'
 import { displayDate } from '../../server/agent/time'
 import { nativeNames } from '../format'

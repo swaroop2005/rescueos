@@ -1,9 +1,7 @@
 import { z } from 'zod'
 
-export const langs = ['en', 'hinglish', 'hi', 'ta'] as const
-export type Lang = (typeof langs)[number]
-export const slots = ['morning', 'afternoon', 'evening'] as const
-export type Slot = (typeof slots)[number]
+import { langs, slots } from './language'
+export { langs, slots, type Lang, type Slot } from './language'
 export const goals = [
   'delivery',
   'address',

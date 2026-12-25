@@ -1,0 +1,109 @@
+# RescueOS
+
+**Recover a missed delivery in chat. Show the desk exactly what the customer approved and what the transport system accepted.**
+
+[Open the live workspace](https://rescueos.swaroopchandraponnada999.workers.dev) · [Discovery note](docs/discovery.md) · [Independent verification](https://github.com/swaroop2005/rescueos/actions/workflows/verify.yml)
+
+RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A non-delivery report (NDR) opens a private, WhatsApp-style web conversation. A customer can change the delivery window, correct an address and landmark, switch from cash to prepaid, request a return or ask for a person. The same service handles the two evaluator endpoints.
+
+## Try it in two minutes
+
+1. Open **Try a rescue**, choose **Unreachable** and **Hinglish**, then **Open customer chat**. No signup, API key or local model is needed. Use fictional details only.
+2. Select **Slot chunein** and pick an available morning. In the chat, type **Nahi, shaam ko** before confirming. Check that the day stays fixed and the slot changes to evening. Live dates use India time, today through day three, excluding Sundays.
+3. Confirm once. Use **Back to desk → View evidence** to check the approved proposal, TMS event count, operation ID and timing. Open **Timeline** to see the order of events.
+4. Start a second case. Use **Open in new tab**, return to the desk and **Take over**. Send an operator reply and watch the customer tab. Hand control back, then send **STOP**.
+5. Try **Address issue** with the fictional address form and PIN `999999`. Correct just the PIN to `600020` and review before confirming. Hindi and Tamil use native script.
+
+The public workspace contains 2,000 synthetic reports and actual sandbox writes. A guest can operate on demo cases. A case becomes private to that guest and the owner once claimed. Counts include private cases, so a guest list can be smaller. **Brand settings** supports guest previews and owner-only edits. No real WhatsApp messages, phone calls, payments or customer outreach occur.
+
+## What to look for
+
+| Workspace | Question it answers |
+|---|---|
+| [Overview](https://rescueos.swaroopchandraponnada999.workers.dev) | How many cases received an opening, replied, reached a disposition or ended in a verified recovery action? **Pilot scorecard** separates inherited delay from new outreach. |
+| [Rescue inbox](https://rescueos.swaroopchandraponnada999.workers.dev/inbox) | Who needs a reply? Which proposal is current? Can a human pause automation and see the evidence? |
+| [Shipments](https://rescueos.swaroopchandraponnada999.workers.dev/shipments) | Which AWBs match a brand, issue, language, attempt or status? What did the courier report? |
+| [Agent lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) | How did each language and expected outcome perform? What was the model cost? Open a redacted scenario trace. |
+| [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings) | Which actions, languages, tone and reminder settings does this brand allow? |
+
+A **recovery** is a unique contacted shipment whose conversation ends with a verified reattempt, address fix or prepaid request. Returns, opt-outs, handoffs, unverified requests and manual closures do not qualify. A payment link can still be unpaid. The sandbox lacks completed delivery scans and a full COD denominator. The product cannot measure actual delivery lift or causal freight savings from these reports.
+
+## Judge contract
+
+The live Worker has `EVAL_ENABLED=true`. Supply a key from your own [TMS sandbox](https://d2fx6o52qv8n2b.cloudfront.net/) tenant in the JSON body. Keep it out of URLs and screenshots. Neither call requires a browser session or a RescueOS account.
+
+```http
+POST /api/eval/conversations
+Content-Type: application/json
+
+{"awb":"<your-awb>","tms_api_key":"<your-sandbox-key>"}
+```
+
+```json
+{"conversation_id":"<opaque-id>","messages":[{"text":"<opening>"}]}
+```
+
+```http
+POST /api/eval/conversations/{id}/messages
+Content-Type: application/json
+
+{"text":"<customer message>"}
+```
+
+```json
+{"messages":[{"text":"<reply>"}]}
+```
+
+Treat the conversation ID as a private capability. Send one turn at a time. A confirmation waits for the operation and verification attempt. Persistent upstream uncertainty produces a pending or handoff message and a durable operation instead of an unverified success. STOP acknowledges once and suppresses further replies, including reminders. Repeated confirmation cannot generate a second booking.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  T[Dellivery sandbox] -->|Paginated NDRs| W[Cloudflare Worker and Hono]
+  C[Customer chat] <--> W
+  D[Ops console] <--> W
+  J[Judge HTTP client] <--> W
+  K[Minute scheduler] --> W
+  W <-->|Hyperdrive| P[(Supabase PostgreSQL)]
+  W -->|Masked vocabulary| M[Private MCP Worker]
+  M --> G[Gemma on Workers AI]
+  M -->|Fallback| Q[Qwen on Groq]
+  W -->|Confirmed operation with idempotency key| T
+  T -->|Shipment and timeline read-back| W
+```
+
+Models **interpret** language. The coordinator owns consent, validation, scheduling and writes. Models have no TMS or database tools. Corrections replace the current proposal. PostgreSQL stores the approved instruction and a stable operation key before dispatch. When a response is lost, the worker reads back the shipment and timeline before deciding whether to retry.
+
+## Run it locally
+
+Use Node.js 22.12+ and npm. For the rehearsal and integration tests, install PostgreSQL 15+ server tools including `pg_config`, `initdb` and `pg_ctl`. Run as a regular user with Bash.
+
+```sh
+npm ci
+npm run dev
+```
+
+Visit [the local rehearsal](http://127.0.0.1:5173). It creates a disposable, socket-only database, applies the same migrations, and seeds 100 invented cases. Outbound TMS calls use a local simulator, hosted models are offline, and Agent lab starts without imported reports. No account, credentials or production database are needed. Stop with Ctrl+C to remove the rehearsal cluster.
+
+```sh
+npm run build
+npm test
+npm run test:db
+npm run scan
+npm run evaluate -- /path/to/sample_conversations.jsonl
+```
+
+The [pilot pack](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip) stays outside this repository. Evaluation replays the 300 supplied scenarios against a simulated TMS and a recorded Monday. There are 130 distinct turn sequences including silence. The pack was inspected during design. Treat the score as an in-sample regression benchmark. Separate variation tests, live writes and a cloud runner check other failure modes.
+
+**Live verification creates disposable synthetic shipments.** Run it only against your intended RescueOS deployment. The scheduler check needs a populated demo with at least one silent handoff.
+
+```sh
+export RESCUE_URL=https://rescueos.swaroopchandraponnada999.workers.dev
+npm run smoke -- "$RESCUE_URL" --all
+npm run verify:scheduler -- "$RESCUE_URL"
+npx playwright install chromium --only-shell
+npm run e2e
+```
+
+Set `SYNTHETIC_WRITES=1` for additional interactive browser tests. The default browser suite reads demo data, tests guest access and simulates a missing lazy-loaded asset. The manual [GitHub workflow](.github/workflows/verify.yml) needs no deployment secrets.

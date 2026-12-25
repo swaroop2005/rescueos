@@ -44,7 +44,7 @@ import {
 } from './api'
 import { ago, count, stamp, nativeNames } from './format'
 import { reasons, type Reason } from '../shared/domain'
-import { langs, type Lang } from '../shared/interpret'
+import { langs, type Lang } from '../shared/language'
 import type { Profile } from '../shared/console'
 import { Overview } from './views/Overview'
 import { useMedia } from './useMedia'
