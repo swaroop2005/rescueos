@@ -1,21 +1,27 @@
 # What was tested
 
-[Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51841484068) · [Deployment guide](deployment.md)
+[Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51846704449) · [Deployment guide](deployment.md)
 
 ## Release checks
 
-These checks were run on 26 December 2026 IST. The [cloud run at 2ca9e4e](https://github.com/swaroop2005/rescueos/actions/runs/51841484068) installed from the lockfile, built the application, checked the repository index, ran the unit and disposable database suites, tested the public deployment and verified the real scheduler from a standard GitHub-hosted runner.
+These checks were run on 26 December 2026 IST. The [cloud run at 176bcf5](https://github.com/swaroop2005/rescueos/actions/runs/51846704449) installed from the lockfile, built the application, checked the repository index, ran the unit and disposable database suites, tested the public deployment and verified the real scheduler from a standard GitHub-hosted runner.
 
 | Evidence | What it covers | Limit |
 |---|---|---|
-| 286 unit tests | Dates in IST, refusals, language changes, PINs, user corrections, sensitive input, model contracts and the TMS client | Deterministic clock and scripted faults. Includes 108 variation tests. |
-| 22 PostgreSQL tests | Schema and grants, one active case, multiple reports per AWB, simultaneous starts, two tenants, duplicate confirmations, takeover during inference, competing STOPs, shared rate limit, reminder races and recovery after a simulated process loss | Actual local PostgreSQL with a simulated TMS |
-| 9 Playwright tests with synthetic writes | Desktop and phone, lazy-loading recovery, filtered lists, guest restrictions, recorded traces, two-tab takeover, English return, a revised booking, Hindi payment, Tamil address and opt-out | Chromium. The cloud workflow runs the three checks that require no browser writes. |
+| 516 unit tests | IST dates and native month names, reversals, consent, claims of prior payment, language changes, complex addresses, sensitive input, model contracts and the TMS client | Deterministic clock and scripted faults. Includes 108 variation tests. |
+| 29 PostgreSQL tests | Schema and grants, one active case, multiple reports per AWB, simultaneous starts, two tenants, duplicate confirmations, takeover during inference, competing STOPs, credential expiry, shared rate limit, timer edits, reminder races and recovery after a simulated process loss | Actual local PostgreSQL with a simulated TMS |
+| 14 Playwright tests against the deployment | Desktop and phone, lazy-loading recovery, filtered lists, guest restrictions, recorded traces, two-tab takeover, English return, a contested report, a revised booking, Hindi payment, Tamil address and STOP during a delayed request | Chromium. The cloud workflow runs four checks with no browser writes. Ten more use individual sandbox cases. |
 | Live evaluator smoke | Both exact endpoints, fresh credentials, repeated start, one corrected booking, all five write routes, no premature mutation, denied cross-tenant access | Separate synthetic sandbox tenants |
 | Lost-success injection | The actual TMS client discards a successful HTTP response, re-reads the live AWB and counts a single booking | The failure is deliberate. The independent smoke script injects it at the client boundary. |
-| Live scheduler | The hosted check found an opening, exactly one reminder and a desk handoff without a write | The 2,000-case burst delayed some jobs. The checked example reached the reminder at +57 minutes and the desk at +88 minutes. |
+| Live scheduler | The hosted check found an opening, exactly one reminder and a desk handoff without a write | The 2,000-case burst delayed some jobs. The checked example reached the reminder at +57 minutes and the desk at +89 minutes. |
+
+An isolated evaluator case on the live deployment reached the reminder at **+30.9 minutes** and the desk at **+60.9 minutes**, with no write. The initial 2,000-row import is a burst of historical reports. Only 60 due chats are handled per minute, and evaluator traffic has priority. Timing can vary with load and service availability.
+
+The [database suite](../tests/flow.integration.ts) also replays a 2,000-event fixture across 40 pages and two clients. It advances the local quota clock between simulated minutes. A complete last page, one new report and repeated scans produce exactly 2,001 openings. Other cases verify that an authenticated opt-out still works under a chat throttle and that a delayed opt-out write reuses its operation ID.
 
 A separate live test combined an address correction, prepaid request and redelivery in one turn. Reading the TMS after each confirmation verified the exact address and landmark, then `PREPAID_PENDING`, then one approved evening visit. A corresponding [database regression test](../tests/flow.integration.ts) retries each confirmation with its browser nonce and checks that the next goal remains unapproved.
+
+On other fresh evaluator shipments, the TMS remained unchanged after a prior-payment claim and a Hindi wrong-number reply. A house-number edit preserved the street, landmark, city and PIN. A Tamil date with native digits kept its day after a morning-to-evening correction. STOP and cancellation in one message produced only an opt-out.
 
 **What changed during testing** — A payment-only request initially triggered a second delivery question. Checking the final phase exposed it. A later mixed request put payment instructions in the landmark. The suite now checks the full payload. An operator taking the top unassigned result could lose the selected thread when the queue refreshed. The two-tab test now checks that the operator stays in that same case.
 
@@ -25,12 +31,12 @@ The [runner](../evaluation/run.ts) uses the shared engine with an Indian busines
 
 The pack's conversation file had the SHA-256 prefix `1680220df6d1`. There were **300 rows but 130 distinct sequences** when grouping by customer turns alone, including silence. The data informed development. This is an in-sample regression test. It cannot establish performance on private evaluation conversations or future customers.
 
-| Run at [b4d7fd2](https://github.com/swaroop2005/rescueos/tree/b4d7fd2) | English | Hinglish | Hindi | Tamil | Passed | Failed | Skipped |
+| Run at [a367b6c](https://github.com/swaroop2005/rescueos/tree/a367b6c) | English | Hinglish | Hindi | Tamil | Passed | Failed | Skipped |
 |---|---|---|---|---|---|---|---|
 | Offline logic | 94/94 | 88/88 | 69/69 | 49/49 | 300 | 0 | 0 |
 | Hosted inference with local controls | 94/94 | 88/88 | 69/69 | 49/49 | 300 | 0 | 0 |
 
-The second run attempted 154 inferences. 150 Gemma responses and 2 Qwen responses were usable. Two calls were unavailable and local processing continued. The 21 no-reply cases are expected handoffs, so a correct trace can be a pass while the shipment remains unresolved. Three hundred passes do not represent three hundred rescues.
+The second run attempted 154 inferences. All 152 Gemma responses and 2 Qwen responses were usable. A previous replay at [b4d7fd2](https://github.com/swaroop2005/rescueos/tree/b4d7fd2) continued successfully through two unavailable inferences. The 21 no-reply cases are expected handoffs, so a correct trace can be a pass while the shipment remains unresolved. Three hundred passes do not represent three hundred rescues.
 
 | Expected result | Count | Required behaviour |
 |---|---:|---|
@@ -57,7 +63,9 @@ The [24-phrase test](../evaluation/interpretation.ts) runs the same invented, vo
 
 Gemma marked the Tamil request for a person as uncertain. Qwen recognised it. Explicit requests for a human are also checked locally before inference. The small comparison cannot establish a ranking. Gemma is first because of [available capacity and cost](https://developers.cloudflare.com/workers-ai/platform/pricing/). [Qwen](https://console.groq.com/docs/model/qwen/qwen3.8-27b) handles provider or schema failures within its smaller [free allowance](https://console.groq.com/docs/rate-limits).
 
-**Cost interpretation** — At an assumed ₹85/USD, [the estimator](../server/db/conversations.ts) uses dollars per million tokens. Input/output rates are 0.10/0.30 for Gemma and 0.80/4.00 for Qwen. The hosted 300-row run reported ₹0.371 of estimated inference for successful responses. The pilot used free plans, with **₹0 billed**. Agent Lab divides metered demo inference by distinct contacted demo shipments ending in a verified positive action. This figure excludes unknown usage from failed or superseded replies, benchmark traffic, labour and channel costs. It is unavailable when there are no qualifying shipments. A cost per completed delivery requires final scans.
+**Cost interpretation** — At an assumed ₹85/USD, [the estimator](../server/db/conversations.ts) uses dollars per million tokens. Input/output rates are 0.10/0.30 for Gemma and 0.80/4.00 for Qwen. The hosted 300-row run reported ₹0.375 of estimated inference for successful responses. The pilot used free plans, with **₹0 billed**. Agent Lab divides metered demo inference by distinct contacted demo shipments ending in a verified positive action. This figure excludes unknown usage from failed or superseded replies, benchmark traffic, labour and channel costs. It is unavailable when there are no qualifying shipments. A cost per completed delivery requires final scans.
+
+**Worked example from the desk, 26 Dec at 02:27 IST** — The synthetic workspace had 2,000 contacted shipments, 120 terminal outcomes and 81 distinct positive recoveries. Its estimated inference total was ₹0.113084, or about **₹0.0014 per verified recovery** and ₹0 billed. The median among terminal cases was 8 minutes 57 seconds from chat opening and about 21 hours 10 minutes from failure. The difference includes the age of the historical backlog. The other 1,880 cases were still open. Operator role-plays and browser tests drive these counts. They change as people try the demo and are unsuitable for estimating a real customer's response rate.
 
 ## Reproducing the checks
 

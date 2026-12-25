@@ -43,7 +43,9 @@ The demo tenant is the only one polled. [Evaluator intake](../server/db/intake.t
 5. Render a localised review in English, Hinglish, Hindi or Tamil. Require confirmation for each shipment change. One message can request an address correction, prepaid link and redelivery. That needs three reviews and three approvals. A prepaid request leaves payment pending.
 6. Commit the response only if the lease and version still match. A confirmed action is stored atomically with the state change and approval reference. A handoff, STOP or failed verification can prevent a stale success message even when a receipt must still be kept.
 
-An unanswered chat gets one reminder, then moves to the desk. The default deadlines are 30 and 60 minutes from the opening. They are configurable pilot choices. Each tick handles up to 60 due cases, prioritising evaluator cases. A burst can delay both events. A late reminder always precedes the handoff. An operator can reply, close manually or hand control back. A confirmed final booking, return or conflicting new report requires manual review.
+An unanswered chat gets one reminder, then moves to the desk. The default deadlines are 30 and 60 minutes from the opening. They are configurable pilot choices. Updating a policy also adjusts waiting chats, preserving any reminder already sent. Each tick handles up to 60 due cases, prioritising evaluator cases. A burst can delay both events. A late reminder always precedes the handoff. An operator can reply, close manually or hand control back. A confirmed final booking, return or conflicting new report requires manual review.
+
+The location parser separates a shipping label from delivery instructions, so “Sun Street” cannot by itself choose Sunday. When the customer reports prior payment, receipt of the goods or a wrong recipient, [the coordinator](../server/agent/reconciliation.ts) clears pending approval and alerts the desk. The operator gets a [short next step](../shared/review.ts) based on the recorded claim. These claims do not verify the shipment.
 
 ## What the models can do
 
@@ -91,6 +93,6 @@ The [migrations](../migrations) use a private schema and a restricted runtime ro
 
 A guest's first interaction reserves a case. Chat invitations use a single-use fragment exchanged for a scoped session. Guests cannot change brand policies or browse evaluator cases. APIs disable response caching. Application logs omit request bodies, model inputs, raw TMS errors and secrets. Both sides of the private binding check the [vocabulary](../shared/vocabulary.ts). The application skips inference on recognised address or sensitive content. A controlled vocabulary reduces exposure but cannot prove anonymity for arbitrary prose.
 
-STOP records suppression for the tenant and contact, cancels further contact on other open cases and queues an opt-out write. The sample pack asks for one acknowledgement. RescueOS returns it synchronously on the initiating request, then stays silent, even on repeated STOP. A suppression on an unavailable transport system stays effective locally while the write is retried.
+STOP records suppression for the tenant and contact, cancels further contact on other open cases and queues an opt-out write. The sample pack asks for one acknowledgement. RescueOS returns it synchronously on the initiating request, then stays silent, even on repeated STOP. The Stop messages control stays available during a slow request. The server checks chat access before accepting STOP, even if a shared network has exhausted its normal message allowance. Local suppression remains effective while an unavailable TMS write is retried.
 
 See the [design references](references.md) and [verification matrix](verification.md) for the evidence and limits of these choices.

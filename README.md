@@ -84,7 +84,7 @@ Models **interpret** language. The coordinator owns consent, validation, schedul
 
 ## What passed
 
-The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51841484068) tested both hooks, all five write routes and a successful write with its reply deliberately dropped. The hosted and offline replays each matched 300 of 300 supplied outcomes. The latest hosted run at [a367b6c](https://github.com/swaroop2005/rescueos/tree/a367b6c) used 152 Gemma replies and two Qwen replies. [Verification notes](docs/verification.md) distinguish simulated results, synthetic live checks and delivery metrics the sandbox cannot establish.
+The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51846704449) tested both hooks, all five write routes and a successful write with its reply deliberately dropped. The hosted and offline replays each matched 300 of 300 supplied outcomes. The latest hosted run at [a367b6c](https://github.com/swaroop2005/rescueos/tree/a367b6c) used 152 Gemma replies and two Qwen replies. [Verification notes](docs/verification.md) distinguish simulated results, synthetic live checks and delivery metrics the sandbox cannot establish.
 
 ## Run it locally
 
