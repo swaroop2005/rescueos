@@ -195,3 +195,52 @@ describe('address editing and data boundaries', () => {
     expect(d.state.queue).toEqual([])
   })
 })
+
+describe('address text is separate from the requested delivery window', () => {
+  it.each([
+    'Flat 18, Sham Building, near State Bank, Mumbai 400001',
+    'Door 4, Sunday Market Lane, near Evening School, Mumbai 400001',
+    '12, Mon Street, Near Morning Cafe, Mumbai 400001',
+    'Apartment 3, Sun Street, near Cash Point, Mumbai 400001',
+    'Flat 42, Link Road, near UPI Centre, Mumbai 400001',
+    '13/6, Garden Street, near Bus Stop, Chennai 600020',
+  ])('never infers an extra action from %s', async (text) => {
+    const d = await chat('ADDRESS_ISSUE').send(text)
+    expect(d.state.proposal?.kind).toBe('address')
+    expect(d.state.queue).toEqual([])
+    expect(d.state.date).toBeUndefined()
+    expect(d.state.slot).toBeUndefined()
+    expect(d.ai).toBeUndefined()
+    expect(d.state.lang).toBe('en')
+  })
+  it.each([
+    'Tomorrow evening, my address is 22, Sun Street, near Morning Cafe, Mumbai 400001',
+    'My address is 22, Sun Street, near Morning Cafe, Mumbai 400001. Please come tomorrow evening',
+    'My address is 22, Sun Street, near Morning Cafe, Mumbai 400001 and deliver on Tuesday evening',
+  ])('keeps the explicit request separate · %s', async (text) => {
+    const d = await chat('ADDRESS_ISSUE').send(text)
+    expect(d.state.proposal).toEqual({
+      kind: 'address',
+      payload: {
+        line1: '22, Sun Street',
+        landmark: 'Morning Cafe',
+        city: 'Mumbai',
+        pincode: '400001',
+      },
+    })
+    expect(d.state.queue).toEqual(['delivery'])
+    expect(d.state.date).toBe('2026-12-22')
+    expect(d.state.slot).toBe('evening')
+  })
+  it('keeps context for a street named after a day', async () => {
+    const c = chat('ADDRESS_ISSUE')
+    await c.send('near Metro 400001')
+    await c.send('House number 18')
+    const d = await c.send('Sun Street')
+    expect(d.state.proposal).toMatchObject({
+      kind: 'address',
+      payload: { line1: 'House number 18, Sun Street' },
+    })
+    expect(d.state.queue).toEqual([])
+  })
+})

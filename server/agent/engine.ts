@@ -27,7 +27,13 @@ import {
   preferred,
   privateInput,
 } from './understand'
-import { missingAddress, readAddress, type AddressPart, type AddressDraft } from './address'
+import {
+  missingAddress,
+  readAddress,
+  separateLocation,
+  type AddressPart,
+  type AddressDraft,
+} from './address'
 import { permitted } from './policy'
 
 type Goal = 'delivery' | 'address' | 'prepaid' | 'return'
@@ -153,7 +159,13 @@ export async function decide(
   const t = normalize(raw)
   const now = tools.now
   const form = readAddressForm(raw)
-  const l = form ? prior.lang : identify(t, prior.lang)
+  const location = form ? undefined : separateLocation(t, prior.field)
+  const localized =
+    !location ||
+    /[\u0900-\u097f\u0b80-\u0bff]|\b(?:hai|bhai|galat|mera|ke paas|ko|please|my|change|use)\b/u.test(
+      t,
+    )
+  const l = form ? prior.lang : identify(localized ? t : location.request, prior.lang)
   const s: State = { ...prior, queue: [...prior.queue], lang: l, turns: prior.turns + 1 }
   let ai: Analysis | undefined
   let interpretation: Decision['interpretation']
@@ -296,8 +308,10 @@ export async function decide(
     )
   }
   delete s.proposal
-  const intent = interests(form ? 'address' : t)
-  const time = readTime(form ? '' : t, now)
+  const direct = interests(form ? 'address' : t)
+  const label = location && !direct.refuse && !direct.disputed
+  const intent = label ? { ...interests(location.request), address: true } : direct
+  const time = readTime(form ? '' : label ? location.request : t, now)
   const timeSignal =
     !time.held &&
     Boolean(
