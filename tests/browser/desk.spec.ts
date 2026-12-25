@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { availableDates } from '../../server/agent/time'
 
 const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const pick = (page: Page, label: string) => page.getByRole('combobox', { name: label, exact: true })
@@ -153,6 +154,40 @@ test.describe('Synthetic sandbox writes', () => {
     }
   })
 
+  test('walkthrough keeps the day when switching from Hinglish to Hindi before confirmation', async ({
+    page,
+  }) => {
+    await trial(page, 'Unreachable', 'Hinglish')
+    await btn(page, 'Slot chunein').click()
+    const dates = page.locator('.chat-edit .choices').first().getByRole('button')
+    await dates.last().click()
+    await btn(page, 'subah').click()
+    await btn(page, 'Chat mein check karein').click()
+    const last = page.locator('.customer-log .bubble p').last()
+    await expect(last).toContainText('subah')
+    const chosen = await page.locator('.customer-log .mine p').last().innerText()
+    const day = chosen.split(' ')[0]!
+    expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    await send(page, 'Nahi, shaam ko')
+    await expect(last).toContainText('shaam')
+    await choose(page, 'Language', 'हिंदी')
+    await expect(last).toContainText('शाम')
+    await btn(page, 'हाँ, पुष्टि करें').click()
+    await expect(page.locator('.customer-end')).toBeVisible({ timeout: 80000 })
+    await btn(page, 'Back to desk').click()
+    const proof = page.locator('.case-sidebar .proof')
+    await expect(proof).toHaveCount(1)
+    await expect(proof).toContainText(day + ' · evening IST')
+    await btn(page, 'View evidence').click()
+    await expect(proof).toContainText('हाँ, सही है')
+    await expect(proof).toContainText('1 entry')
+    await page
+      .getByRole('button', { name: /^Timeline/ })
+      .first()
+      .click()
+    await expect(page.locator('.journal')).toContainText('Delivery window corrected')
+  })
+
   test('two tabs, operator takeover, financial guard, reply, handback and STOP', async ({
     page,
     context,
@@ -252,6 +287,35 @@ test.describe('Synthetic sandbox writes', () => {
     expect(data.receipts).toHaveLength(1)
     const filter = await page.request.get('/api/desk/cases?phase=rescued&search=' + data.item.awb)
     expect((await filter.json()).total).toBe(0)
+  })
+
+  test('a disputed courier report opens from the scorecard without changing the shipment', async ({
+    page,
+  }) => {
+    await trial(page)
+    const validDay = availableDates(Date.now()).at(-1)!
+    await send(page, `The delivery agent never called. Please come on ${validDay} evening.`)
+    await expect(page.locator('.confirm-chat')).toBeVisible()
+    await btn(page, 'Back to desk').click()
+    const sidebar = page.locator('.case-sidebar')
+    await expect(sidebar).toContainText('Customer disputes the report')
+    await expect(sidebar.locator('.proof')).toHaveCount(0)
+    await sidebar.getByRole('button', { name: /Timeline/ }).click()
+    await expect(sidebar).toContainText('Customer disputes courier report')
+    const id = new URL(page.url()).pathname.split('/').at(-1)
+    const detail = await page.request.get('/api/desk/cases/' + id)
+    const data = await detail.json()
+    expect(data.item.disputed).toBe(true)
+    expect(data.receipts).toHaveLength(0)
+    await page.goto('/')
+    await expect(page.locator('.stat')).toHaveCount(4)
+    await btn(page, 'Pilot scorecard').click()
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /Review \d/ })
+      .click()
+    await expect(pick(page, 'Status')).toContainText('Disputed reports')
+    await expect(page.locator('tbody')).toContainText(data.item.awb)
   })
 
   test('phone chat switches to Hindi and recognises a native-script opt-out', async ({ page }) => {

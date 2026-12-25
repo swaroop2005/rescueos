@@ -12,6 +12,7 @@ import type {
   Snapshot,
 } from '../../shared/console'
 import type { Action, Policy } from '../../shared/domain'
+import { disputedLabel } from '../agent/report'
 import { availableDates } from '../agent/time'
 import { brands, policyFor } from '../agent/policy'
 import { z } from 'zod'
@@ -50,10 +51,16 @@ export const listQuery = z.object({
   sort: z.enum(['active', 'oldest', 'latest', 'priority']).default('active'),
 })
 export type Filters = z.infer<typeof listQuery>
+const disputed = sql`c.replied_at is not null and exists(
+ select from rescue.timeline_events h where h.tenant=c.tenant and h.conversation=c.id and h.label=${disputedLabel}
+)`
+const contacted = sql`(c.outcome is distinct from 'suppressed' or exists(
+ select from rescue.messages m where m.tenant=c.tenant and m.conversation=c.id and m.source_id='opening'
+))`
 const fields = (
   a: Desk,
 ) => sql`c.id,c.awb,c.lang,c.phase,c.version,c.outcome,c.opened_at as opened,c.last_touch as touched,
-  c.replied_at is not null as replied,c.reminder_at is not null as reminded,
+  c.replied_at is not null as replied,c.reminder_at is not null as reminded,${disputed} as disputed,
   case when c.owner is null then null when c.owner=${a.viewer} then 'me' else 'other' end as owner,
   s.brand,s.city,s.status,s.amount_paise::float/100 as amount,e.attempt,e.reason,e.failed_at as failed`
 const join = sql`rescue.conversations c join rescue.shipments s using(tenant,awb) join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr`
@@ -61,11 +68,13 @@ const within = (days: number) =>
   days ? sql`e.failed_at>=now()-${days}*interval '1 day'` : sql`true`
 const statuses: Record<string, ReturnType<typeof sql>> = {
   all: sql`true`,
+  disputed,
+  contacted,
   attention: sql`c.phase='human' and c.owner is null`,
   active: sql`c.phase in ('active','review','syncing')`,
   open: sql`c.phase not in ('closed','resolved','opted_out')`,
   replies: sql`c.replied_at is not null`,
-  terminal: sql`c.phase in ('closed','resolved','opted_out')`,
+  terminal: sql`c.phase in ('closed','resolved','opted_out') and ${contacted}`,
   rescued: sql`c.phase='resolved' and c.outcome in ('address','payment-mode','reattempt')`,
   engaged: sql`c.replied_at is not null and c.phase='human' and c.owner is null`,
 }
@@ -286,15 +295,17 @@ export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand
     e.failed_at < (select created_at from rescue.tenants where id=${a.tenant}) as inherited,
     e.failed_at,e.reason,e.attempt,
     ${visible(a)} as accessible,
-    c.outcome is distinct from 'suppressed' as contacted,
+    ${contacted} as contacted,${disputed} as disputed,
     c.phase='resolved' and c.outcome in ('reattempt','address','payment-mode') and
      exists(select from rescue.actions x where x.tenant=c.tenant and x.conversation=c.id and x.status='verified' and x.kind=c.outcome) as positive
   from ${join} where c.tenant=${a.tenant} and ${within(f.days)}
     ${f.brand ? sql`and s.brand=${f.brand}` : sql``}
  ), history as (
   select to_char(date_bin(${f.days === 1 ? '1 hour' : '6 hours'}::interval,failed_at at time zone 'Asia/Kolkata',timestamp '2026-01-01'),'YYYY-MM-DD HH24') as day,
-    count(*)::int reports,count(*) filter(where attempt>1)::int repeats,
-    count(replied_at)::int responded,count(*) filter(where positive)::int rescued,count(resolved_at)::int completed, (percentile_cont(0.5) within group(order by extract(epoch from resolved_at-failed_at)) filter(where contacted))::float as median
+    count(*)::int reports,count(*) filter(where contacted)::int contacted,count(*) filter(where attempt>1)::int repeats,
+    count(replied_at)::int responded,count(*) filter(where positive)::int rescued,
+    (count(distinct awb) filter(where positive))::float/nullif(count(distinct awb) filter(where contacted),0) as rate,
+    count(resolved_at) filter(where contacted)::int completed, (percentile_cont(0.5) within group(order by extract(epoch from resolved_at-failed_at)) filter(where contacted))::float as median
   from cohort group by day order by day
  ), reasons as (
    select reason,count(*)::int as count from cohort group by reason order by count desc
@@ -312,6 +323,7 @@ export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand
     count(*) filter(where contacted and not inherited and opened_at between failed_at and failed_at+interval '30 minutes')::int as "onTime",
     extract(epoch from now()-min(failed_at) filter(where resolved_at is null))::float as oldest,
     count(reminder_at)::int reminders,
+    count(*) filter(where disputed and accessible)::int as disputes,
     count(*) filter(where phase='human' and owner is null and replied_at is null and accessible)::int as silence,
     count(*) filter(where phase='human' and owner is null and replied_at is not null and accessible)::int as "repliedHandoffs",
     count(*) filter(where phase='human' and owner is null and accessible)::int urgent,

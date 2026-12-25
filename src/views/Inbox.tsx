@@ -53,6 +53,7 @@ const queueOptions = [
   ['open', 'All open'],
   ['engaged', 'Replied · needs agent'],
   ['attention', 'Needs attention'],
+  ['disputed', 'Disputed reports'],
   ['mine', 'Assigned to me'],
   ['active', 'In progress'],
   ['waiting', 'Awaiting reply'],
@@ -61,6 +62,7 @@ const queueOptions = [
   ['all', 'Every case'],
 ].map(([value, label]) => ({ value: value!, label: label! }))
 function hint(x: CaseListItem) {
+  if (x.disputed && x.phase === 'human' && !x.owner) return 'Report disputed · Replied'
   if (x.outcome) return outcomeNames[x.outcome] ?? 'Closed'
   if (x.owner) return x.owner === 'me' ? 'Under your control' : 'With operator'
   if (x.phase === 'human') return x.replied ? 'Needs an operator' : 'No response after reminder'
@@ -437,7 +439,7 @@ export default function Inbox({ preview, start }: PageProps) {
                     {row.brand} · {row.awb.slice(-6)}
                   </span>
                   <p className={cn(row.phase === 'human' && 'to-human')}>
-                    {row.phase === 'human' && !row.owner
+                    {row.phase === 'human' && !row.owner && !row.disputed
                       ? reasons[row.reason] + ' · ' + (row.replied ? 'Replied' : 'No reply')
                       : hint(row)}
                   </p>

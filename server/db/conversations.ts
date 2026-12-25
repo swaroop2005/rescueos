@@ -1,3 +1,4 @@
+import { disputedLabel, disputesReport } from '../agent/report'
 import type { Decision, State } from '../agent/engine'
 import type { Analysis } from '../../shared/interpret'
 import type { Loaded } from './case'
@@ -28,6 +29,7 @@ export async function claim(
  ), history as (
    insert into rescue.timeline_events(tenant,conversation,actor,label)
    select tenant,id,'Customer','Message received' from changed
+   union all select tenant,id,'Customer',${disputedLabel} from changed where ${!urgent && disputesReport(text)}
  )
  insert into rescue.messages(tenant,conversation,sender,body,source_id)
  select tenant,id,'customer',${body},${token} from changed returning id as message`)

@@ -81,9 +81,9 @@ function Indicators({ stats, filters }: { stats: Snapshot; filters: Record<strin
       value: count(stats.contacted),
       sub: count(stats.replied) + ' replies',
       color: '#059781',
-      series: groups.map((x) => x.reports),
+      series: groups.map((x) => x.contacted),
       tip: 'An opening message was made available in web chat. Reply count tracks actual customer responses.',
-      phase: '',
+      phase: 'contacted',
     },
     {
       label: 'Resolved',
@@ -101,7 +101,7 @@ function Indicators({ stats, filters }: { stats: Snapshot; filters: Record<strin
       value: stats.rate === null ? '—' : stats.rate.toFixed(1) + '%',
       sub: count(stats.positive) + ' verified recoveries',
       color: '#8864d8',
-      series: groups.map((x) => (x.reports ? x.rescued / x.reports : 0)),
+      series: groups.filter((x) => x.rate !== null).map((x) => x.rate!),
       tip: 'Unique shipments with a verified reattempt, address fix or prepaid request ÷ contacted shipments. Confirmed delivery is measured separately when courier data is available.',
       phase: 'rescued',
     },
@@ -111,7 +111,7 @@ function Indicators({ stats, filters }: { stats: Snapshot; filters: Record<strin
       value: duration(stats.median),
       sub: stats.deskMedian == null ? 'No resolutions' : duration(stats.deskMedian) + ' from chat',
       color: '#ea772d',
-      series: groups.map((x) => x.median ?? 0),
+      series: groups.filter((x) => x.median !== null).map((x) => x.median!),
       tip: 'Median elapsed time from the failed attempt to resolution. The smaller figure starts at web outreach and excludes inherited delays.',
       phase: 'terminal',
     },
@@ -485,7 +485,10 @@ export function Overview({ profile, start }: PageProps) {
                         </td>
                         <td className="mono">{item.awb}</td>
                         <td>{item.brand}</td>
-                        <td>{reasons[item.reason]}</td>
+                        <td>
+                          {reasons[item.reason]}
+                          {item.disputed ? ' · Disputed' : ''}
+                        </td>
                         <td>
                           <span className={cn('reason-label', item.replied ? 'orange' : 'gray')}>
                             {item.replied ? 'Replied' : 'No reply'}

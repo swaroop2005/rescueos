@@ -32,6 +32,8 @@ import { CaseDetails } from '../components/Case'
 const phases = [
   { label: 'All statuses', value: '' },
   { label: 'Open', value: 'open' },
+  { label: 'Contacted', value: 'contacted' },
+  { label: 'Disputed reports', value: 'disputed' },
   { label: 'Recovered', value: 'rescued' },
   { label: 'All dispositions', value: 'terminal' },
   ...Object.entries(phaseNames).map(([value, label]) => ({ value, label })),

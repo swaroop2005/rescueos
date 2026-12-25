@@ -208,6 +208,7 @@ it('invalidates a delayed inference completion on takeover and refuses an operat
 })
 it('withdraws contact during model work and suppresses reminders across that contact', async () => {
   const phone = '00000' + '00001'
+  const before = await snapshot(ctx, admin, { brand: '', days: 0 })
   const id = await testCase('X-STOP', phone)
   const sibling = await testCase('X-OTHER', phone)
   const g = gate()
@@ -232,6 +233,18 @@ it('withdraws contact during model work and suppresses reminders across that con
   expect((await turn(ctx, sibling, guest, 'Hello')).messages).toHaveLength(0)
   const future = await testCase('X-FUTURE', phone)
   expect((await info(future)).messages).toHaveLength(0)
+  // STOP suppresses both a previously opened chat and a yet-to-arrive
+  // shipment. Only the first was actually contacted.
+  const after = await snapshot(ctx, admin, { brand: '', days: 0 })
+  expect(after.contacted - before.contacted).toBe(2)
+  expect(after.total - before.total).toBe(3)
+  expect(after.resolved - before.resolved).toBe(2)
+  expect((await list(ctx, admin, listQuery.parse({ phase: 'contacted' }))).total).toBe(
+    after.contacted,
+  )
+  expect((await list(ctx, admin, listQuery.parse({ phase: 'terminal' }))).total).toBe(
+    after.resolved,
+  )
   await expect(operate(ctx, guest, id, { action: 'take' })).rejects.toThrow('CLOSED')
   expect(tms.writes.size).toBe(1)
 })
@@ -587,4 +600,24 @@ it('separates all three approvals and verifies the exact address, payment mode a
     next_attempt: { date, slot: 'evening' },
   })
   expect((await info(id)).item.phase).toBe('resolved')
+})
+
+it('shows a contested courier report only in the authorised queue and scorecard', async () => {
+  const id = await testCase('X-DISPUTE')
+  const before = await snapshot(ctx, operator, { brand: '', days: 0 })
+  await invite(ctx, guest, id)
+  await turn(ctx, id, guest, 'The delivery agent never called. Try ' + date + ' morning.')
+  const c = await detail(ctx, guest, id)
+  expect(c.item.disputed).toBe(true)
+  expect(c.timeline.some((e) => e.label === 'Customer disputes courier report')).toBe(true)
+  expect(c.remark).toBe('Phone switched off, no answer at door')
+  const filter = listQuery.parse({ phase: 'disputed', search: 'X-DISPUTE' })
+  expect((await list(ctx, guest, filter)).total).toBe(1)
+  expect((await list(ctx, admin, filter)).total).toBe(1)
+  expect((await list(ctx, operator, filter)).total).toBe(0)
+  expect((await snapshot(ctx, guest, { brand: '', days: 0 })).disputes).toBeGreaterThan(
+    before.disputes,
+  )
+  expect((await snapshot(ctx, operator, { brand: '', days: 0 })).disputes).toBe(before.disputes)
+  expect(tms.writes.size).toBe(0)
 })

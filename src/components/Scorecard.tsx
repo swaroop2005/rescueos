@@ -115,6 +115,21 @@ export function Scorecard({ data: s, filters, period, close }: Props) {
               <dd>{count(s.reminders)}</dd>
             </div>
             <div>
+              <dt>Disputed courier reports in this view</dt>
+              <dd>
+                {s.disputes ? (
+                  <Button
+                    variant="link"
+                    onClick={() => go(query('/shipments', { ...filters, phase: 'disputed' }))}
+                  >
+                    Review {count(s.disputes)} <ArrowUpRight />
+                  </Button>
+                ) : (
+                  '0'
+                )}
+              </dd>
+            </div>
+            <div>
               <dt>Waiting for an operator in this view</dt>
               <dd>
                 {count(s.repliedHandoffs)} replied · {count(s.silence)} silent

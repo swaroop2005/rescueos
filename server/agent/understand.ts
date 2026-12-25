@@ -1,3 +1,4 @@
+import { disputesReport } from './report'
 import { safeWords } from '../../shared/vocabulary'
 import type { Lang, AnalysisInput } from '../../shared/interpret'
 import { normalize } from './time'
@@ -101,11 +102,20 @@ export function abuse(t: string) {
   )
 }
 export function financial(t: string) {
+  // "Can you offer a later slot?" is a schedule question. All explicit
+  // mentions of a discount, waiver or refund still reach the guard.
+  t = t.replace(
+    /\boffer (?=(?:me )?(?:(?:a|an|another|new|different|alternative|later|earlier|delivery) ){0,4}(?:slot|time|date|day)\b)/g,
+    '',
+  )
   return /\b(?:discounts?|refunds?|refundable|cashback|cash back|free (?:delivery|shipping|gift|of cost)|(?:delivery|shipping) (?:free|charge waive)|offer|coupon|waive|money back|paisa wapas|paise wapas|chhoot|muft)\b|(?:%|percent|per cent)\s*(?:off|kam|cheaper|less)|\b(?:price cut|reduce (?:the )?price|voucher|promo code|shipping on us|on the house)\b|₹\s*\d+\s*off|छूट|रिफंड|रिफ़ंड|पैसे वापस|मुफ्त|मुफ़्त|फ़्री|फ्री|தள்ளுபடி|இலவச|பணத்தைத்? திரு|ரீஃபண்ட்/.test(
     t,
   )
 }
 export function askHuman(t: string) {
+  if (disputesReport(t)) {
+    t = t.replace(/\bagent(?= (?:never|did not|didn't|didnt|ne)\b)|एजेंट(?= ने )/gu, '')
+  }
   return /\b(human|representative|real (?:person|agent)|live agent|operator|customer (?:care|service|support)|support (?:team|agent)|talk to (?:someone|an agent)|speak to (?:someone|an agent)|call me|connect me|agent se|insaan|aadmi|kisi se baat|agent)\b|इंसान|अधिकारी|प्रतिनिधि|एजेंट|बात कर|உதவியாளர்|மனிதர்|அதிகாரி|பிரதிநிதி/.test(
     t,
   )
@@ -159,7 +169,7 @@ export function interests(t: string) {
       t,
     )
   const negativeReturn =
-    /\b(?:didn't|did not|didnt|never|don't|do not|dont|won't|no|not) (?:want to )?(?:cancel|return|send back|refuse|reject)|(?:cancel|return|wapas) (?:nahi|mat|nhi)|रद्द मत|वापस मत|ரத்து செய்யாத/.test(
+    /\b(?:didn't|did not|didnt|never|don't|do not|dont|won't|no|not) (?:want to )?(?:cancel|return|send back|refuse|reject)|(?:cancel|return|wapas) (?:nahi|mat|nhi)|रद्द (?:मत|नहीं)|वापस (?:मत|नहीं)|ரத்து செய்யாத|திருப்பி அனுப்பாத/.test(
       t,
     )
   const disputed =

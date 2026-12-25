@@ -263,6 +263,15 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
           <History c={c} />
         ) : (
           <>
+            {x.disputed && (
+              <div className="pending manual">
+                <strong>Customer disputes the report</strong>
+                <p>
+                  Review the original remark and the customer’s message before deciding. Both
+                  accounts are unverified.
+                </p>
+              </div>
+            )}
             {c.manualOnly && x.phase === 'human' && (
               <div className="pending manual">
                 <strong>Manual review required</strong>

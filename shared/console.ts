@@ -17,6 +17,7 @@ export interface CaseListItem {
   touched: string
   replied: boolean
   reminded: boolean
+  disputed: boolean
   owner: 'me' | 'other' | null
   status: string
   name: string
@@ -79,6 +80,7 @@ export interface Snapshot {
   silence: number
   repliedHandoffs: number
   reminders: number
+  disputes: number
   verifiedActions: number
   blocked: number
   verifying: number
@@ -98,6 +100,8 @@ export interface Snapshot {
   history: {
     day: string
     reports: number
+    contacted: number
+    rate: number | null
     repeats: number
     responded: number
     rescued: number

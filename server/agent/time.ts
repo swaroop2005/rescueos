@@ -221,5 +221,16 @@ export function readTime(raw: string, now: number) {
     /\b(?:[0-2]?\d(?::[0-5]\d)?\s*(?:am|pm|baje|o'clock)|(?:[01]\d|2[0-3]):[0-5]\d)\b|बजे|மணி/.test(
       text,
     )
-  return { date, slot, invalid, unsupported, exact, held }
+  // Leave every word outside a recognised calendar value intact. A separate
+  // consent check can then reject qualifications, questions or a second goal.
+  const withoutDates = () => {
+    let cursor = 0,
+      left = ''
+    for (const span of [...dates, ...times].sort((a, b) => a.at - b.at)) {
+      if (span.at >= cursor) left += text.slice(cursor, span.at) + ' '
+      cursor = Math.max(cursor, span.end)
+    }
+    return left + text.slice(cursor)
+  }
+  return { date, slot, invalid, unsupported, exact, held, partial: text !== raw, withoutDates }
 }

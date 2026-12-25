@@ -1,6 +1,7 @@
 import { readAddressForm } from '../../shared/address-form'
 import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/domain'
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
+import { acceptsProposal, isAffirmative } from './consent'
 import { allowedDate, businessDate, normalize, readTime } from './time'
 import {
   opening,
@@ -143,13 +144,6 @@ const booking = (date: string, slot: Slot): Action => ({
   payload: { date, slot, note: 'Customer confirmed in RescueOS chat' },
 })
 
-function isAffirmative(text: string) {
-  return (
-    command(text).yes &&
-    !/^(?:thank you|thanks?|please|ji|hai|karo|करें|ہے|yes no|no yes)[.!,।\s]*$/i.test(text)
-  )
-}
-
 export async function decide(
   info: CaseInfo,
   prior: State,
@@ -250,7 +244,7 @@ export async function decide(
   // A bare confirmation has authority only while the current version is on screen.
   const yes = isAffirmative(t),
     no = command(t).no
-  if (yes && prior.proposal) {
+  if (prior.proposal && (yes || acceptsProposal(t, prior.proposal, now))) {
     const action = prior.proposal
     delete s.proposal
     if (!permitted(info.policy, action.kind)) return handoff('Policy changed')
