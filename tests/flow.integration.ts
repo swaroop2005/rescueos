@@ -621,3 +621,54 @@ it('shows a contested courier report only in the authorised queue and scorecard'
   expect((await snapshot(ctx, operator, { brand: '', days: 0 })).disputes).toBe(before.disputes)
   expect(tms.writes.size).toBe(0)
 })
+
+it('withdraws consent while a confirmed booking is already accepted but still in flight', async () => {
+  const id = await testCase('X-AFTER-SEND')
+  await turn(ctx, id, guest, date + ' evening')
+  const g = gate()
+  tms.after(async () => {
+    if (tms.writes.size === 1) await g.hold()
+  })
+  const booking = turn(ctx, id, guest, 'yes')
+  await g.entered
+  try {
+    const stop = await turn(other, id, guest, 'STOP')
+    expect(stop.messages).toHaveLength(1)
+  } finally {
+    g.unblock()
+  }
+  expect((await booking).messages).toHaveLength(0)
+  const detail = await info(id)
+  expect(detail.item.phase).toBe('opted_out')
+  expect(detail.receipts).toHaveLength(2)
+  expect(detail.receipts.every((r) => r.status === 'verified')).toBe(true)
+  expect(detail.messages.at(-2)?.text).toBe('STOP')
+  expect((await turn(ctx, id, guest, 'Yes')).messages).toHaveLength(0)
+  expect(tms.writes.size).toBe(2)
+  expect(tms.shipments.get('X-AFTER-SEND')?.opted_out).toBe(true)
+})
+
+it('adjusts both live timers after policy edits without creating a second reminder', async () => {
+  const id = await testCase('X-NEW-TIMER')
+  const first = { ...defaultPolicy, remindAfter: 10, escalateAfter: 25 }
+  const later = { ...defaultPolicy, remindAfter: 60, escalateAfter: 120 }
+  const earlier = { ...defaultPolicy, remindAfter: 6, escalateAfter: 14 }
+  await ctx.db.rows(sql`update rescue.conversations set opened_at=now()-interval '12 minutes',
+    due_at=now()+interval '18 minutes' where id=${id}`)
+  try {
+    await changePolicy(ctx, admin, 'Wakefit', first)
+    await silence(ctx)
+    expect((await info(id)).messages).toHaveLength(2)
+    await ctx.db.rows(sql`update rescue.conversations set opened_at=now()-interval '30 minutes',
+      reminder_at=now()-interval '18 minutes' where id=${id}`)
+    await changePolicy(ctx, admin, 'Wakefit', later)
+    await silence(ctx)
+    expect((await info(id)).item.phase).toBe('waiting')
+    await changePolicy(ctx, admin, 'Wakefit', earlier)
+    await silence(ctx)
+    expect((await info(id)).item.phase).toBe('human')
+    expect((await info(id)).messages).toHaveLength(2)
+  } finally {
+    await changePolicy(ctx, admin, 'Wakefit', defaultPolicy)
+  }
+})

@@ -134,7 +134,10 @@ function Editor({ profile, access, brand }: Props & { brand: string }) {
         </section>
         <section>
           <h2>When a customer doesn’t reply</h2>
-          <p>Both timers start at the opening message. Only one reminder is sent.</p>
+          <p>
+            Timers run from the opening message. Changes apply to waiting chats. Each chat gets at
+            most one reminder.
+          </p>
           <div className="timer-grid">
             {(['remindAfter', 'escalateAfter'] as const).map((key, i) => (
               <label key={key}>

@@ -168,9 +168,20 @@ export async function redeem(ctx: Connection, id: string, token: string) {
 }
 export async function changePolicy(ctx: Connection, a: Desk, brand: string, policy: Policy) {
   if (!a.admin) throw new KnownError('OWNER_ONLY', 403)
-  await ctx.db
-    .rows(sql`insert into rescue.brand_policies(tenant,brand,policy) values(${a.tenant},${brand},${JSON.stringify(policy)}::jsonb)
-  on conflict(tenant,brand) do update set policy=excluded.policy,updated_at=now(),version=rescue.brand_policies.version+1`)
+  // Keep the deadline index consistent with the rule the scheduler reads.
+  // A shorter interval may make a case due on the next tick. A reminder that
+  // was already sent is final, with at least one minute before the handoff.
+  await ctx.db.rows(sql`with saved as (
+    insert into rescue.brand_policies(tenant,brand,policy) values(${a.tenant},${brand},${JSON.stringify(policy)}::jsonb)
+    on conflict(tenant,brand) do update set policy=excluded.policy,updated_at=now(),version=rescue.brand_policies.version+1
+    returning tenant,brand
+  )
+  update rescue.conversations c set due_at=case when c.reminder_at is null
+    then c.opened_at+${policy.remindAfter}::int*interval '1 minute'
+    else greatest(c.reminder_at+interval '1 minute', c.opened_at+${policy.escalateAfter}::int*interval '1 minute') end
+  from rescue.shipments s join saved b using(tenant,brand)
+  where s.tenant=c.tenant and s.awb=c.awb and c.phase='waiting'
+    and c.owner is null and c.replied_at is null and c.processing is null`)
 }
 export async function cap(ctx: Connection, ip: string, area: string, limit: number) {
   const bucket = await ctx.vault.digest('limit:' + area, ip)
