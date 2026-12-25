@@ -6,7 +6,7 @@ import { ingest, registerDemo, startEvaluation, type Connection } from '../serve
 import { load } from '../server/db/case'
 import { commandInput, changePolicy, invite, operate, redeem, tryRescue } from '../server/db/ops'
 import { detail, list, listQuery, profile, snapshot, type Desk } from '../server/db/views'
-import { silence, tick } from '../server/scheduler'
+import { intake, silence, tick } from '../server/scheduler'
 import { turn } from '../server/service'
 import { Vault } from '../server/privacy'
 import { reserve } from '../server/tms/limit'
@@ -671,4 +671,118 @@ it('adjusts both live timers after policy edits without creating a second remind
   } finally {
     await changePolicy(ctx, admin, 'Wakefit', defaultPolicy)
   }
+})
+
+it('clears a stale evaluator key and later removes the isolated history without touching the demo', async () => {
+  const awb = 'X-FORGET'
+  tms.events.set(awb, failed(awb))
+  const id = (await startEvaluation(ctx, secret(), awb)).conversation_id
+  const row = await load(ctx, id, { kind: 'eval' })
+  const setAge = async (days: number) => {
+    await ctx.db.rows(
+      sql`update rescue.tenants set expires_at=now()-${days}::int*interval '1 day' where id=${row.tenant}`,
+    )
+    expect(await tick(ctx)).toMatchObject({ cleanup: 0 })
+    return ctx.db.one(sql`select credential from rescue.tenants where id=${row.tenant}`)
+  }
+  expect(await setAge(1)).toEqual({ credential: null })
+  expect(await ctx.db.one(sql`select id from rescue.conversations where id=${id}`)).toBeTruthy()
+  expect(await setAge(7)).toBeUndefined()
+  expect(await ctx.db.one(sql`select id from rescue.conversations where id=${id}`)).toBeUndefined()
+  expect(await ctx.db.one(sql`select id from rescue.tenants where id=${tenant}`)).toBeTruthy()
+})
+
+it('imports 2,000 NDRs across a quota boundary and catches an appended page without duplicate openings', async () => {
+  const batch = Array.from({ length: 2000 }, (_, i) => failed('X-BULK-' + i))
+  const pages: number[] = []
+  vi.stubGlobal('fetch', async (input: string, options: RequestInit) => {
+    const u = new URL(input)
+    expect(u.pathname).toBe('/v1/ndr')
+    expect(options.method).toBe('GET')
+    expect(u.searchParams.get('status')).toBe('open')
+    const page = Number(u.searchParams.get('page')),
+      size = Number(u.searchParams.get('per_page'))
+    expect(size).toBe(50)
+    pages.push(page)
+    return Response.json({
+      data: batch.slice((page - 1) * size, page * size),
+      page,
+      per_page: size,
+      next_page: page * size < batch.length ? page + 1 : null,
+      total: batch.length,
+    })
+  })
+  // Advance timestamps only in this fixture's local quota ledger. The
+  // production admission check still runs for each call from each replica.
+  const nextMinute = () =>
+    ctx.db.rows(sql`update rescue.request_windows
+    set hits=array(select t-interval '61 seconds' from unnest(hits) t) where bucket=${'tms:' + tenant}`)
+  await ctx.db.rows(sql`update rescue.tenants set next_page=1,last_page=1 where id=${tenant}`)
+  const cursor = () =>
+    ctx.db.one(sql`select next_page,last_page from rescue.tenants where id=${tenant}`)
+  for (let p = 1; p <= 40; p++) {
+    if (p === 21) {
+      await expect(intake(other, tenant)).rejects.toMatchObject({ code: 'RATE_LIMIT' })
+      expect(await cursor()).toEqual({ next_page: 21, last_page: 40 })
+      expect(pages).toHaveLength(20)
+      await nextMinute()
+    }
+    expect(await intake(p % 2 ? ctx : other, tenant)).toBe(50)
+  }
+  expect(pages).toEqual(Array.from({ length: 40 }, (_, i) => i + 1))
+  expect(await cursor()).toEqual({ next_page: 1, last_page: 40 })
+  await nextMinute()
+  // Last page was full. An intervening tail check discovers page 41.
+  batch.push(failed('X-BULK-APPENDED'))
+  expect(await intake(other, tenant, 40)).toBe(0)
+  expect(await cursor()).toEqual({ next_page: 1, last_page: 41 })
+  expect(await intake(ctx, tenant, 41)).toBe(1)
+  expect(await intake(other, tenant, 41)).toBe(0)
+  expect(await intake(ctx, tenant)).toBe(0)
+  expect(await cursor()).toEqual({ next_page: 2, last_page: 41 })
+  const audit = await ctx.db.one(sql`select count(distinct c.id)::int chats,
+    count(distinct c.awb)::int shipments,count(m.id)::int messages
+    from rescue.conversations c join rescue.messages m on c.id=m.conversation and c.tenant=m.tenant
+    where c.tenant=${tenant} and c.awb like 'X-BULK-%' and m.source_id='opening'`)
+  expect(audit).toEqual({ chats: 2001, shipments: 2001, messages: 2001 })
+}, 30_000)
+
+it('stops contact immediately when the TMS throttles an opt-out and safely syncs it later', async () => {
+  const id = await testCase('X-SUPPRESS-NOW')
+  await turn(ctx, id, guest, date + ' evening')
+  let withheld: string | null = null
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/opt-out')) {
+      withheld = new Headers(init?.headers).get('Idempotency-Key')
+      return new Response(null, { status: 429, headers: { 'Retry-After': '180' } })
+    }
+    return tms.send(input, init)
+  })
+  expect((await turn(ctx, id, guest, 'STOP. Please return the order.')).messages).toHaveLength(1)
+  expect(withheld).toBeTruthy()
+  const before = await info(id)
+  expect(before.item.phase).toBe('opted_out')
+  expect(before.receipts).toHaveLength(1)
+  expect(before.receipts[0]).toMatchObject({ kind: 'opt-out', status: 'pending' })
+  expect(await reserve(other.db, 'tms:' + tenant, 30)).toBeGreaterThan(170000)
+  expect(tms.writes.size).toBe(0)
+  expect((await turn(other, id, guest, 'Yes')).messages).toHaveLength(0)
+  await expect(operate(other, guest, id, { action: 'take' })).rejects.toThrow('CLOSED')
+  // Advance the test pause and next retry together. A second replica
+  // must reuse the authorization kept in storage, not a new operation.
+  await ctx.db.rows(
+    sql`update rescue.request_windows set blocked_until=now()-interval '1 second' where bucket=${'tms:' + tenant}`,
+  )
+  await ctx.db.rows(
+    sql`update rescue.actions set next_try=now()-interval '1 second' where conversation=${id}`,
+  )
+  vi.stubGlobal('fetch', tms.send)
+  expect(await tick(other)).toMatchObject({ recovery: 1 })
+  expect([...tms.writes]).toEqual([withheld])
+  expect(tms.shipments.get('X-SUPPRESS-NOW')?.opted_out).toBe(true)
+  const after = await info(id)
+  expect(after.messages).toHaveLength(before.messages.length)
+  expect(after.receipts[0]?.status).toBe('verified')
+  expect(after.item.phase).toBe('opted_out')
+  expect(await tick(ctx)).toMatchObject({ recovery: 0 })
 })
