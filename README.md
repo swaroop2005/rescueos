@@ -2,9 +2,11 @@
 
 **Recover a missed delivery in chat. Show the desk exactly what the customer approved and what the transport system accepted.**
 
-[Open the live workspace](https://rescueos.swaroopchandraponnada999.workers.dev) · [Discovery note](docs/discovery.md) · [Independent verification](https://github.com/swaroop2005/rescueos/actions/workflows/verify.yml)
+[Open the live workspace](https://rescueos.swaroopchandraponnada999.workers.dev) · [Discovery note](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Cloud checks](https://github.com/swaroop2005/rescueos/actions/workflows/verify.yml)
 
 RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A non-delivery report (NDR) opens a private, WhatsApp-style web conversation. A customer can change the delivery window, correct an address and landmark, switch from cash to prepaid, request a return or ask for a person. The same service handles the two evaluator endpoints.
+
+[Architecture](docs/architecture.md) · [Test evidence](docs/verification.md) · [Deployment and rollback](docs/deployment.md) · [Research and references](docs/references.md)
 
 ## Try it in two minutes
 
@@ -60,7 +62,7 @@ Treat the conversation ID as a private capability. Send one turn at a time. A co
 
 ```mermaid
 flowchart LR
-  T[Dellivery sandbox] -->|Paginated NDRs| W[Cloudflare Worker and Hono]
+  T[Dellivery sandbox] <-->|NDRs, writes and verification| W[Cloudflare Worker and Hono]
   C[Customer chat] <--> W
   D[Ops console] <--> W
   J[Judge HTTP client] <--> W
@@ -69,11 +71,13 @@ flowchart LR
   W -->|Masked vocabulary| M[Private MCP Worker]
   M --> G[Gemma on Workers AI]
   M -->|Fallback| Q[Qwen on Groq]
-  W -->|Confirmed operation with idempotency key| T
-  T -->|Shipment and timeline read-back| W
 ```
 
 Models **interpret** language. The coordinator owns consent, validation, scheduling and writes. Models have no TMS or database tools. Corrections replace the current proposal. PostgreSQL stores the approved instruction and a stable operation key before dispatch. When a response is lost, the worker reads back the shipment and timeline before deciding whether to retry.
+
+## What passed
+
+The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51841484068) tested both hooks, all five write routes and a successful write with its reply deliberately dropped. The hosted and offline replays each matched 300 of 300 supplied outcomes. The hosted run continued through two unavailable inferences. [Verification notes](docs/verification.md) distinguish simulated results, synthetic live checks and delivery metrics the sandbox cannot establish.
 
 ## Run it locally
 

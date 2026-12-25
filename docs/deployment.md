@@ -1,0 +1,101 @@
+# Run and deploy
+
+[Live app](https://rescueos.swaroopchandraponnada999.workers.dev) · [Readiness](https://rescueos.swaroopchandraponnada999.workers.dev/api/health) · [Verification](verification.md)
+
+**For a walkthrough**, use the live URL or run `npm ci && npm run dev`. The [local rehearsal](../scripts/dev.ts) seeds 100 fictional shipments in a disposable PostgreSQL cluster and replaces outbound TMS requests with a simulator. It needs no provider accounts. Live deployment is separate.
+
+## Prepare a fresh deployment
+
+Use Node 22.12+, npm and the checked-in lockfile. Use Bash and PostgreSQL server tools for the local database suite. Run as an unprivileged user. Use only a dedicated synthetic database and sandbox. Never point test commands at a real delivery system.
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:db
+npm run scan
+npx wrangler login
+npx wrangler whoami
+```
+
+Confirm the intended Cloudflare account, free Workers plan and workers.dev subdomain. The configuration contains two Worker names. Choose different names if your account already has services with those names, and update the `MCP` binding to match.
+
+### 1. Prepare Supabase PostgreSQL
+
+Select the dedicated project. Connect in `psql` using the project's session-pooler connection details and a verified TLS connection. Use the owner only to provision the application. Run from the repository root on a new database. Supply a new random password using the interactive prompt.
+
+```sql
+\set ON_ERROR_STOP on
+CREATE ROLE rescue_runtime LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+\password rescue_runtime
+ALTER ROLE rescue_runtime SET statement_timeout = '8s';
+ALTER ROLE rescue_runtime SET idle_in_transaction_session_timeout = '5s';
+\i migrations/001_core.sql
+\i migrations/002_dispatch.sql
+\i migrations/003_shipment_history.sql
+```
+
+Apply only missing migrations on upgrades. Every migration is transactional. The app uses the private `rescue` schema. Keep it out of the exposed Data API schemas. Never supply the owner password, a database signing key or a service-role token to the browser.
+
+Create a [Cloudflare Hyperdrive configuration for Supabase](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/) using the **runtime** role. This deployment uses the direct database host on port 5432, database `postgres`, up to 10 origin connections, query caching disabled and [verify-full TLS](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) with the project's trusted CA. The session pooler serves local provisioning and reporting. Hyperdrive supplies the runtime pool.
+
+Copy `wrangler.jsonc` to `wrangler.local.jsonc` and replace `YOUR_HYPERDRIVE_ID` in that ignored copy with the new configuration ID. Leave the original file portable. Do not embed database URLs or passwords.
+
+### 2. Set up the private model service
+
+Use Workers AI for `@cf/google/gemma-4-26b-a4b-it`. For the fallback, enable **Inference APIs Zero Data Retention** in the intended Groq organisation's [Data Controls](https://console.groq.com/docs/your-data). Put a scoped Groq API key in a private JSON object with the single property `GROQ_KEY`. Without that secret the fallback is unavailable. Both providers are optional for the offline rehearsal.
+
+Store [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/) outside the checkout, with access limited to the owner. The two commands below use file paths provided by the deployer, never secret values in shell history.
+
+```sh
+npx wrangler deploy -c mcp/wrangler.jsonc --secrets-file "$PRIVATE_MCP_JSON"
+```
+
+The [private Worker](../mcp/wrangler.jsonc) has workers.dev and preview URLs disabled. Keep it route-free. Only the public Worker needs the service binding.
+
+### 3. Set up the public Worker
+
+Create one synthetic tenant through `POST /v1/sandbox/tenants` with a JSON object containing a project name in `name`. Save `api_key` privately. The [sandbox root](https://d2fx6o52qv8n2b.cloudfront.net/) gives the API contract. The public Worker's private JSON file must contain the following three properties.
+
+| Secret | Purpose |
+|---|---|
+| `DEMO_TMS_KEY` | Dedicated sandbox credential. It selects the one demo tenant for the entire deployment. |
+| `ENCRYPTION_KEY` | 32 securely random bytes encoded as 64 hexadecimal characters. It protects stored data and derives scoped lookup digests. Preserve an offline backup. Changing it requires a planned data migration. |
+| `ADMIN_KEY` | A separate randomly generated secret for owner login and controlled diagnostics. Use a different value from every other key. |
+
+The committed config enables evaluator routes with `EVAL_ENABLED=true`, bypasses asset handling for `/api/*` and declares a one-minute schedule. Deploy the compiled assets and Worker together.
+
+```sh
+npm run build
+npx wrangler deploy -c wrangler.local.jsonc --secrets-file "$PRIVATE_APP_JSON"
+```
+
+Preserve the version ID for rollback. Set `RESCUE_URL` to the printed HTTPS origin. The scheduler registers the demo and starts polling. To populate it sooner, an owner may use the bearer-protected `POST /api/admin/intake` with JSON `{"page":1}`, followed by subsequent pages. Respect the shared request window. The regular cursor continues independently. New reports create openings only once. Existing evaluation credentials are never used by this sweep.
+
+### 4. Verify from outside the machine
+
+```sh
+curl --fail --silent --show-error "$RESCUE_URL/api/health"
+npm run smoke -- "$RESCUE_URL" --all
+npx playwright install chromium --only-shell
+RESCUE_URL="$RESCUE_URL" npm run e2e
+npm run verify:scheduler -- "$RESCUE_URL"
+```
+
+The smoke script creates disposable tenants. The browser suite expects a populated workspace with imported reports. The scheduler check needs an unclaimed case that has already passed through one reminder and a desk handoff. Follow the [report import steps](verification.md) before running these last two checks on a fresh site.
+
+The manual [GitHub workflow](../.github/workflows/verify.yml) builds, exercises the DB and, when `live` is selected, verifies the public deployment. A fork should replace the workflow's `RESCUE_URL` first. It uses a standard [GitHub-hosted runner for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and needs no deployment credentials. It neither deploys nor submits the entry.
+
+## Capacity and recovery
+
+Free plan allowances can change. As checked on 26 Dec 2026 IST, [Workers](https://developers.cloudflare.com/workers/platform/limits/) allows 100,000 daily requests with a tight CPU budget, [Hyperdrive](https://developers.cloudflare.com/hyperdrive/platform/pricing/) allows 100,000 daily database queries and [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) includes 10,000 neurons per day. [Groq](https://console.groq.com/docs/rate-limits) lists 10 requests per minute and 100 per day for the chosen fallback on Free. [Supabase Free](https://supabase.com/pricing) lists a 500 MB database and possible pausing after one inactive week. Check the actual dashboards before a large run. Keep all plans free. Suspend bulk tests if capacity is low.
+
+| Symptom | First check and recovery |
+|---|---|
+| Health check fails | Check database activity, Hyperdrive TLS, schema permissions and Worker bindings. Health verifies a DB read only. |
+| Old last sync | Inspect the schedule and `rescue.scheduler`. Check the last successful tick and the demo credential. Allow Retry-After to expire. |
+| Operation remains pending | Inspect the original operation ID, its timeline and current TMS state. Let the scheduler reconcile it. Never create a new operation to retry an uncertain booking. |
+| Inference unavailable | Inspect provider quotas and private binding. The local path still handles clear instructions. Route ambiguity to the desk. |
+| A regression after rollout | Identify the previous working version with `npx wrangler deployments list -c wrangler.local.jsonc`. Restore it using `npx wrangler rollback VERSION_ID -c wrangler.local.jsonc`. Use the MCP config for a private Worker regression. Keep compatible migrations in place and rerun smoke checks. |
+
+The Worker, schedule, AI services and database are remote. A laptop, tunnel or logged-in browser is unnecessary after deployment. Free capacity has no guaranteed availability. Use synthetic inputs only and disable the evaluation flag when judging ends.
