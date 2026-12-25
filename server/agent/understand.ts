@@ -165,10 +165,16 @@ export function command(t: string) {
 
 export function interests(t: string) {
   const rejectedPayment =
+    /\b(?:(?:no|do not want|don't want|dont want|not interested in) (?:a |the |any )?(?:payment |upi )?link|(?:link|payment link) (?:mat (?:bhejo|bhejna)|nahi chahiye)|(?:cannot|can't|will not|won't|unable to) (?:be able to )?(?:pay |do |use |switch to )?(?:online|prepaid|upi))\b|लिंक (?:मत भेज|नहीं चाहिए)|லிங்க் வேண்டாம்/u.test(
+      t,
+    ) ||
     /\b(?:(?:no|not|don't|dont|do not|cannot|can't|won't|dont want|don't want|do not want)(?: to)? (?:pay |switch to |go )?(?:online|prepaid|upi|by card)|(?:prepaid|upi|online)(?: payment)? (?:nahi|nhi|nahin|mat))\b|(?:ऑनलाइन|प्रीपेड|यूपीआई).{0,12}(?:नहीं|मत |नही)|(?:ஆன்லைன்|முன்பணம்|யுபிஐ).{0,14}(?:வேண்டாம்|முடியாது|இல்லை)/u.test(
       t,
     )
   const negativeReturn =
+    /\b(?:no need to (?:cancel|return|refuse|reject)|(?:refused?|reject(?:ed)?) (?:it )?(?:by mistake|accidentally)|galti se (?:refuse|reject)|cancel (?:the )?return)\b|गलती से मना|தவறுதலாக மறுத்த/u.test(
+      t,
+    ) ||
     /\b(?:didn't|did not|didnt|never|don't|do not|dont|won't|no|not) (?:want to )?(?:cancel|return|send back|refuse|reject)|(?:cancel|return|wapas) (?:nahi|mat|nhi)|रद्द (?:मत|नहीं)|वापस (?:मत|नहीं)|ரத்து செய்யாத|திருப்பி அனுப்பாத/.test(
       t,
     )

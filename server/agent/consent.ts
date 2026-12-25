@@ -27,6 +27,10 @@ const restatement = {
     /^முகவரி சரி$/u,
   ],
   rto: [
+    /^(?:cancel|return)$/,
+    /^(?:cancel|return) kar (?:do|dena|dijiye)$/,
+    /^(?:रद्द|वापस) कर (?:दो|दें|दीजिए)$/u,
+    /^ரத்து செய்யுங்கள்$/u,
     /^(?:return|cancel) (?:it|this|(?:the |this |my )?(?:order|shipment|parcel|package))$/,
     /^(?:send|take) (?:it |the parcel )?back$/,
     /^(?:wapas|vapas) bhej (?:do|dena|dijiye)$/,

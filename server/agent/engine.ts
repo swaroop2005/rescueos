@@ -1,6 +1,7 @@
 import { readAddressForm } from '../../shared/address-form'
 import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/domain'
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
+import { mismatch, reconciliationMessage } from './reconciliation'
 import { acceptsProposal, isAffirmative } from './consent'
 import { allowedDate, businessDate, normalize, readTime } from './time'
 import {
@@ -232,6 +233,11 @@ export async function decide(
       'closed',
       'close_politely',
     )
+  }
+  const discrepancy = !form && mismatch(t)
+  if (discrepancy) {
+    const d = handoff(discrepancy)
+    return { ...d, text: reconciliationMessage(discrepancy, l) }
   }
   if (!form && askHuman(t)) return handoff('Customer requested a person')
   if (financial(t)) {

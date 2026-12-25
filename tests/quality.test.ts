@@ -244,3 +244,72 @@ describe('address text is separate from the requested delivery window', () => {
     expect(d.state.queue).toEqual([])
   })
 })
+
+describe('flag a mismatch before any payment or return', () => {
+  it.each([
+    'I have already paid online. Why do I need cash?',
+    'Payment has already been taken from my account.',
+    'Payment was deducted twice',
+    'I paid by UPI, the money is debited.',
+    'I’ve paid already, please deliver tomorrow',
+    'Maine pehle hi online payment kar diya hai',
+    'मैं पहले ही भुगतान कर चुका हूँ',
+    'पैसे कट गए हैं',
+    'நான் ஏற்கனவே பணம் செலுத்திவிட்டேன்',
+    'I already got the parcel yesterday',
+    'This order was already delivered',
+    'It was delivered this morning',
+    'Parcel mil gaya hai',
+    'मुझे पार्सल मिल गया',
+    'பார்சல் வந்துவிட்டது',
+    'I got the wrong item, I need to return it',
+    'I received a damaged parcel',
+    'You have the wrong number',
+    'यह गलत नंबर है',
+    'தவறான எண்',
+    'I cannot share my address in chat',
+    'I am not comfortable sharing my address',
+  ])('hands a customer claim to the desk · %s', async (text) => {
+    const c = chat('COD_NOT_READY')
+    await c.send('I want to switch to prepaid')
+    const d = await c.send(text)
+    expect(d.phase).toBe('human')
+    expect(d.state.proposal).toBeUndefined()
+    expect(d.execute).toBeUndefined()
+    expect(d.ai).toBeUndefined()
+  })
+  it.each([
+    'Can I pay by UPI?',
+    'I have not paid yet, I want to pay online',
+    'I can pay online, please share a link',
+    'Send me a payment link',
+    'I already got your message. Please send me the payment link',
+    'Payment link mujhe nahi mila, please send a link',
+    'ऑनलाइन भुगतान करना है',
+    'நான் ஆன்லைனில் பணம் செலுத்த வேண்டும்',
+  ])('continues a legitimate request · %s', async (text) => {
+    const d = await chat('COD_NOT_READY').send(text)
+    expect(d.state.proposal?.kind).toBe('payment-mode')
+  })
+  it.each([
+    'I do not want a payment link, cash is ready. Tomorrow morning please',
+    'No online payment, I will pay in cash. Tomorrow morning',
+    'I will not be able to pay online. Come tomorrow morning',
+    'I cannot do prepaid. Deliver tomorrow morning',
+    'I do not want to switch to prepaid. Try tomorrow morning.',
+    'link mat bhejo, kal subah aao',
+    'No need to cancel it, please come back tomorrow morning',
+    'Do not cancel the order. Come tomorrow morning',
+    'I refused by mistake, I want delivery tomorrow morning',
+    'Galti se refuse ho gaya. Kal subah aa jaana',
+    'I never got my parcel. Please come tomorrow morning',
+    "I haven't received the shipment. Try tomorrow morning",
+  ])('changes the goal to delivery without queuing the rejected action · %s', async (text) => {
+    const d = await chat('CUSTOMER_REFUSED').send(text)
+    expect(d.state.proposal).toMatchObject({
+      kind: 'reattempt',
+      payload: { date: '2026-12-22', slot: 'morning' },
+    })
+    expect(d.state.queue).toEqual([])
+  })
+})
