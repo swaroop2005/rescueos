@@ -48,7 +48,7 @@ const stripStart = (v: string) =>
         '',
       )
       .replace(
-        /^.*?(?:(?:full|new|correct(?:ed)?|delivery|my|actual)\s+)*(?:address|location|पता|முகவரி)\s*(?:is|hai|है|line ?1)?\s*[:=,.-]?\s*/iu,
+        /^.*?(?:(?:full|new|correct(?:ed)?|delivery|my|actual)\s+)*(?:address|location|पता|முகவரி)\s*(?:is\b|to\b|hai\b|है|line ?1)?\s*[:=,.-]?\s*/iu,
         '',
       )
       .replace(
@@ -56,6 +56,29 @@ const stripStart = (v: string) =>
         '',
       ),
   )
+
+// A customer may include several requests in a sentence. Only the address
+// clause belongs on the shipping label. Keep the original sentence for the
+// other goals. If a field is missing after segmentation, ask for it.
+const clause = /[,;.!।]\s*|\s+(?:and|also|aur|और|மற்றும்|மேலும்)\s+|(?<=\d{6})\s+/giu
+const courtesy =
+  /^(?:(?:and|also|aur|please|kindly|और|कृपया|தயவுசெய்து) )*(?:i(?:'ll| will| want to| would like to)? )?/iu
+const otherGoals = [
+  /^(?:switch (?:me )?to |make it |change to )?prepaid\b/i,
+  /^(?:(?:let me |can i )?pay (?:online|by|via|with|using)|(?:online|upi) (?:payment|kar|pay))\b/i,
+  /^send (?:me )?(?:a |the )?(?:payment|upi) link\b/i,
+  /^(?:deliver(?:y)? (?:on|it|again|today|tomorrow|in the|after|before|please)|re-?(?:schedule|attempt)|come (?:back|today|tomorrow|again))\b/i,
+  /^(?:today|tomorrow|kal|parso|aaj) (?:morning|afternoon|evening|subah|shaam|sham|dopahar|ko)\b/i,
+  /^(?:(?:कल|आज|परसों) (?:सुबह|दोपहर|शाम)|ऑनलाइन (?:भुगतान|पेमेंट))/u,
+  /^(?:(?:நாளை|இன்று) (?:காலை|மாலை|மதியம்)|ஆன்லைனில் (?:பணம்|செலுத்த))/u,
+]
+function addressClause(text: string) {
+  for (const boundary of text.matchAll(clause)) {
+    const suffix = text.slice(boundary.index + boundary[0].length).replace(courtesy, '')
+    if (otherGoals.some((pattern) => pattern.test(suffix))) return text.slice(0, boundary.index)
+  }
+  return text
+}
 
 export function missingAddress(a: AddressDraft): AddressPart | undefined {
   if (!a.line1 || !/\p{L}{2}/u.test(a.line1.replace(/[\p{M}]/gu, '')) || house.test(a.line1))
@@ -77,10 +100,12 @@ export function readAddress(raw: string, existing: AddressDraft, expect?: Addres
     return { address, invalidPin }
   }
   const a = { ...existing }
-  let text = digits(raw.normalize('NFKC'))
-    .replace(/[\n;]+/g, ', ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  let text = addressClause(
+    digits(raw.normalize('NFKC'))
+      .replace(/[\n;]+/g, ', ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
   let invalidPin = false
   const supplied = [...text.matchAll(simpleZip)]
     .map((m) => m[1]!.replace(/\D/g, ''))
@@ -121,10 +146,15 @@ export function readAddress(raw: string, existing: AddressDraft, expect?: Addres
     text = clean(text.replace(city[0], ''))
   } else {
     const fragments = text.split(',').map(clean)
-    const last = fragments.at(-1)
-    if (last && (knownCity.test(last) || last.toLowerCase() === a.city?.toLowerCase())) {
-      a.city = last
-      text = clean(fragments.slice(0, -1).join(', '))
+    const cityIndex = fragments.findIndex(
+      (v, i) =>
+        (i > 0 || fragments.length === 1) &&
+        (knownCity.test(v) || v.toLowerCase() === a.city?.toLowerCase()),
+    )
+    if (cityIndex !== -1) {
+      a.city = fragments[cityIndex]!
+      fragments.splice(cityIndex, 1)
+      text = clean(fragments.join(', '))
     }
   }
   const near = text.match(marker) ?? text.match(post)

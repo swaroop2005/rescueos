@@ -22,16 +22,16 @@ describe('verification and replay', () => {
     const send = async (_: RequestInfo | URL, init?: RequestInit) => {
       calls.push(init!.method!)
       if (init!.method === 'POST') throw new Error('dropped after success')
-      return Response.json(done)
+      return Response.json(calls.length === 1 ? base : done)
     }
     const client = new TmsClient('test', { send: send as typeof fetch, reserve, sleep: noWait })
     expect((await client.apply(base.awb, action, 'op-1')).event).toBe(done.status)
-    expect(calls).toEqual(['POST', 'GET'])
+    expect(calls).toEqual(['GET', 'POST', 'GET'])
   })
   it('retries an unaccepted attempt using the original idempotency key', async () => {
     const ids: string[] = []
     const sent = vi.fn(async (_: unknown, req: RequestInit) => {
-      if (req.method === 'GET') return Response.json(ids.length === 1 ? base : done)
+      if (req.method === 'GET') return Response.json(ids.length < 2 ? base : done)
       ids.push(new Headers(req.headers).get('idempotency-key')!)
       return ids.length === 1 ? new Response('', { status: 500 }) : Response.json(done)
     })
@@ -43,7 +43,7 @@ describe('verification and replay', () => {
     }).apply(base.awb, action, 'op-2')
     expect(ids).toEqual(['op-2', 'op-2'])
     expect(result.count).toBe(1)
-    expect(limiter).toHaveBeenCalledTimes(4)
+    expect(limiter).toHaveBeenCalledTimes(5)
   })
   it('reconciles before writing again when the lease has expired', async () => {
     const fetchOnce = vi.fn(async () => Response.json(done))
@@ -69,8 +69,10 @@ describe('verification and replay', () => {
       if (ms > 0) blockedUntil = now + ms
       return Math.max(0, blockedUntil - now)
     }
-    const sent = vi.fn(
-      async () => new Response('', { status: 429, headers: { 'Retry-After': '3' } }),
+    const sent = vi.fn(async (_: unknown, init: RequestInit = {}) =>
+      init.method === 'GET'
+        ? Response.json(base)
+        : new Response('', { status: 429, headers: { 'Retry-After': '3' } }),
     )
     const client = new TmsClient('test', {
       send: sent,
@@ -87,7 +89,7 @@ describe('verification and replay', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'WITHDRAWN' })
-    expect(sent).toHaveBeenCalledTimes(1)
+    expect(sent).toHaveBeenCalledTimes(2)
     expect(holds[1]).toBeGreaterThanOrEqual(3000)
     expect(retryAfter('bad')).toBe(60000)
   })
@@ -115,5 +117,34 @@ describe('verification and replay', () => {
       expect.any(String),
       expect.objectContaining({ redirect: 'manual' }),
     )
+  })
+})
+
+describe('independent TMS changes', () => {
+  it.each([
+    [done, 'ALREADY_APPLIED'],
+    [{ ...done, status: 'RTO_CONFIRMED' }, 'CONFLICT'],
+    [{ ...base, opted_out: true }, 'CONFLICT'],
+    [{ ...done, next_attempt: { ...done.next_attempt, slot: 'evening' } }, 'CONFLICT'],
+  ] as const)(
+    'does not overwrite or take credit for someone else’s action · %s',
+    async (row, code) => {
+      const sent = vi.fn(async (_: unknown, init: RequestInit = {}) => {
+        expect(init.method).toBe('GET')
+        return Response.json(row)
+      })
+      const client = new TmsClient('test', { send: sent, reserve, sleep: noWait })
+      await expect(client.apply(base.awb, action, 'fresh')).rejects.toMatchObject({ code })
+      expect(sent).toHaveBeenCalledTimes(1)
+    },
+  )
+  it('chooses the newest matching failure even when the feed is oldest first', async () => {
+    const data = [
+      { awb: base.awb, attempted_at: '2026-12-24T15:00Z', status: 'closed' },
+      { awb: 'OTHER', attempted_at: '2026-12-26T15:00Z', status: 'open' },
+      { awb: base.awb, attempted_at: '2026-12-25T15:00Z', status: 'open' },
+    ]
+    const client = new TmsClient('test', { send: async () => Response.json({ data }), reserve })
+    expect(await client.find(base.awb)).toEqual(data[2])
   })
 })

@@ -61,8 +61,9 @@ const makeRow = async (v: Vault, tenant: string, r: Ndr, policy: Policy) => {
   }
 }
 
-// Insert the whole page atomically. Messages and timeline entries are tied to
-// RETURNING rows only, so duplicate polling cannot create a second opening.
+// Serialize pages that share an AWB. A second poll can now distinguish a
+// duplicate of an existing report from a different failure on the same parcel.
+// Never hold these locks while fetching data or running a model.
 export async function ingest(
   ctx: Connection,
   tenant: string,
@@ -73,38 +74,75 @@ export async function ingest(
   const batch = await Promise.all(
     events.map((r) => makeRow(ctx.vault, tenant, r, policyFor(r.brand, policies.get(r.brand)))),
   )
-  return ctx.db.rows<{ id: string; awb: string }>(sql`
- with incoming as (
-   select * from jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) as r(
+  const incoming = sql`jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) as r(
     id uuid,contact text,body text,sealed text,lang text,ref text,awb text,reason text,brand text,remark text,
-    attempt int,failed timestamptz,city text,mode text,amount bigint,due int)
- ), shipments as (
-   insert into rescue.shipments(tenant,awb,brand,contact,city,payment_mode,amount_paise)
-   select ${tenant},awb,brand,contact,city,mode,amount from incoming
-   on conflict do nothing
- ), events as (
+    attempt int,failed timestamptz,city text,mode text,amount bigint,due int)`
+  return ctx.db.tx(async (db) => {
+    // Upsert in sorted order, taking a row lock even if the page was delivered
+    // twice. Subsequent statements see concurrent committed cases on the AWB.
+    await db.rows(sql`insert into rescue.shipments(tenant,awb,brand,contact,city,payment_mode,amount_paise)
+      select distinct on (awb) ${tenant},awb,brand,contact,city,mode,amount from ${incoming}
+      order by awb,failed desc,attempt desc,ref
+      on conflict(tenant,awb) do update set updated_at=now()`)
+    // Work only on reports actually inserted. The most recent fresh report can
+    // open a conversation. An older arrival can add context, never a new chat.
+    return db.rows<{ id: string; awb: string }>(sql`
+ with incoming as (
+   select distinct on (ref) * from ${incoming} order by ref,failed desc,attempt desc
+ ), fresh as (
    insert into rescue.ndr_events(tenant,external_id,awb,reason,remark,attempt,failed_at)
    select ${tenant},ref,awb,reason,remark,attempt,failed from incoming
-   on conflict do nothing
- ), invited as (
-   select i.*,o.contact is not null as blocked from incoming i left join rescue.opt_outs o
-   on o.tenant=${tenant} and o.contact=i.contact
+   on conflict do nothing returning external_id
+ ), ranked as (
+   select i.*,row_number() over(partition by awb order by failed desc,attempt desc,ref) as position
+   from incoming i join fresh f on f.external_id=i.ref
+ ), chosen as (
+   select i.*,prior.id as prior_id,prior.phase as prior_phase,
+     coalesce((i.failed,i.attempt)>(prior.failed_at,prior.attempt),true) as newer,
+     o.contact is not null as blocked
+   from ranked i left join lateral (
+     select c.id,c.phase,e.failed_at,e.attempt from rescue.conversations c
+     join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr
+     where c.tenant=${tenant} and c.awb=i.awb order by c.opened_at desc limit 1 for update of c
+   ) prior on true
+   left join rescue.opt_outs o on o.tenant=${tenant} and o.contact=i.contact
+   where i.position=1
  ), cases as (
    insert into rescue.conversations(tenant,id,ndr,awb,lang,phase,state,due_at,outcome,resolved_at)
    select ${tenant},id,ref,awb,lang,case when blocked then 'opted_out' else 'waiting' end,sealed,
       case when not blocked then now()+due*interval '1 minute' end,
-      case when blocked then 'suppressed' end,case when blocked then now() end from invited
-   on conflict do nothing returning tenant,id,awb,phase
+      case when blocked then 'suppressed' end,case when blocked then now() end from chosen
+   where prior_id is null or (newer and prior_phase in ('resolved','closed','opted_out'))
+   returning tenant,id,awb,phase
+ ), refreshed as (
+   update rescue.shipments s set status='NDR',city=i.city,brand=i.brand,contact=i.contact,
+      payment_mode=i.mode,amount_paise=i.amount,updated_at=now()
+   from cases c join chosen i on c.id=i.id
+   where s.tenant=c.tenant and s.awb=c.awb and i.prior_id is not null
  ), messages as (
    insert into rescue.messages(tenant,conversation,sender,body,source_id)
-   select c.tenant,c.id,'agent',i.body,'opening' from cases c join invited i on c.id=i.id where not i.blocked
+   select c.tenant,c.id,'agent',i.body,'opening' from cases c join chosen i on c.id=i.id where not i.blocked
+ ), linked as (
+   insert into rescue.related_reports(tenant,external_id,awb,conversation,requires_review)
+   select ${tenant},r.ref,r.awb,coalesce(c.id,i.prior_id),c.id is null and i.newer and r.position=1
+   from ranked r join chosen i using(awb) left join cases c using(awb)
+   where r.id is distinct from c.id returning *
+ ), paused as (
+   update rescue.conversations c set phase='human',due_at=null,processing=null,lease_until=null,
+     last_touch=now(),version=version+1
+   from linked l where c.tenant=l.tenant and c.id=l.conversation and l.requires_review
+   returning c.tenant,c.id
  ), history as (
    insert into rescue.timeline_events(tenant,conversation,actor,label,detail,at)
-   select c.tenant,c.id,'TMS','Delivery failed',i.remark,i.failed from cases c join invited i on c.id=i.id
+   select c.tenant,c.id,'TMS','Delivery failed',i.remark,i.failed from cases c join chosen i on c.id=i.id
    union all select tenant,id,'RescueOS','Report received','',now() from cases
    union all select tenant,id,'Agent',case when phase='opted_out' then 'Contact suppressed' else 'Chat opened' end,'',clock_timestamp() from cases
+   union all select l.tenant,l.conversation,'TMS','Additional delivery report',
+     concat('Attempt ',i.attempt,' · ',i.remark),i.failed from linked l join ranked i on l.external_id=i.ref
+   union all select tenant,id,'RescueOS','Newer report · automation paused','Check the latest attempt before responding',clock_timestamp() from paused
  )
  select id,awb from cases`)
+  })
 }
 
 export async function registerDemo(ctx: Connection) {
@@ -129,7 +167,8 @@ export async function startEvaluation(ctx: Connection, key: string, awb: string)
   const entry = await ctx.db.one<{ id: string; phase: string; body: string | null }>(sql`
    select c.id,c.phase,m.body from rescue.conversations c
    left join rescue.messages m on m.tenant=c.tenant and m.conversation=c.id and m.source_id='opening'
-   where c.tenant=${tenant} and c.ndr=${event.ndr_id} and c.awb=${awb}`)
+   left join rescue.related_reports r on r.tenant=c.tenant and r.conversation=c.id and r.external_id=${event.ndr_id}
+   where c.tenant=${tenant} and c.awb=${awb} and (c.ndr=${event.ndr_id} or r.external_id is not null)`)
   if (!entry) throw new TmsError('NDR_CLOSED', 409)
   const messages =
     entry.body && entry.phase !== 'opted_out'

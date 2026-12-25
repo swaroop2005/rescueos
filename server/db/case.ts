@@ -38,9 +38,18 @@ export type CaseRow = {
   processing: string | null
   leased: boolean
   suppressed: boolean
+  superseded: boolean
+  manualOnly: boolean
   outcome: string | null
 }
 export type Loaded = CaseRow & { snapshot: State; info: CaseInfo }
+// Verified final instructions and conflicting courier scans both require a
+// person. An operator must not hand the same case back to book it again.
+export const manualOnly = sql`(
+  exists(select from rescue.related_reports x where x.tenant=c.tenant and x.conversation=c.id and x.requires_review)
+  or exists(select from rescue.actions x where x.tenant=c.tenant and x.conversation=c.id
+    and x.status='verified' and x.kind in ('reattempt','rto'))
+)`
 export async function load(ctx: Connection, id: string, access: Access): Promise<Loaded> {
   const criteria =
     access.kind === 'eval'
@@ -49,7 +58,9 @@ export async function load(ctx: Connection, id: string, access: Access): Promise
   const row = await ctx.db
     .one<CaseRow>(sql`select c.tenant,c.id,c.awb,c.lang,c.state,c.phase,c.version,c.outcome,
   c.owner,c.private_to,c.processing,c.lease_until>now() as leased, e.reason,e.remark,s.brand,s.city,
-  s.contact,t.kind,t.credential,b.policy,o.contact is not null as suppressed
+  s.contact,t.kind,t.credential,b.policy,o.contact is not null as suppressed,
+  ${manualOnly} as "manualOnly",
+  exists(select from rescue.conversations n where n.tenant=c.tenant and n.awb=c.awb and n.opened_at>c.opened_at) as superseded
   from rescue.conversations c join rescue.tenants t on t.id=c.tenant
   join rescue.shipments s using(tenant,awb)
   join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr

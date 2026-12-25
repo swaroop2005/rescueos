@@ -55,7 +55,10 @@ beforeAll(async () => {
   operator = { ...guest, viewer: secret() }
   admin = { ...guest, viewer: secret(), admin: true }
 })
-beforeEach(() => {
+beforeEach(async () => {
+  // Each test has its own fake transport. Isolate its per-minute budget too,
+  // so suites of independent tests never wait for earlier tests' reservations.
+  await ctx.db.rows(sql`delete from rescue.request_windows where bucket=${'tms:' + tenant}`)
   tms = transport()
   vi.stubGlobal('fetch', tms.send)
 })
@@ -304,7 +307,7 @@ it('recovers an accepted booking after verification went offline and the worker 
     throw new Error('Lost response')
   })
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).endsWith('/' + awb) && init?.method === 'GET')
+    if (tms.writes.size && String(input).endsWith('/' + awb) && init?.method === 'GET')
       return new Response(null, { status: 503 })
     return tms.send(input, init)
   })
@@ -447,4 +450,141 @@ it('removes high risk identifiers from decrypted history, even during takeover',
   const thread = await info(id)
   expect(JSON.stringify(thread)).not.toContain('0000000000')
   expect(thread.item.phase).toBe('opted_out')
+})
+
+function scan(awb: string, attempt: number) {
+  return {
+    ...failed(awb),
+    attempt_no: attempt,
+    ndr_id: 'SCAN-' + awb + '-' + attempt,
+    attempted_at: new Date(Date.UTC(2026, 10, attempt, 8)).toISOString(),
+  }
+}
+
+it('links out-of-order reports on one page without duplicating outreach or hiding older history', async () => {
+  const awb = 'X-HISTORY'
+  const [c] = await ingest(ctx, tenant, [scan(awb, 2), scan(awb, 1), scan(awb, 2)], new Map())
+  const id = c!.id
+  expect(await ingest(ctx, tenant, [scan(awb, 1), scan(awb, 2)], new Map())).toHaveLength(0)
+  const history = await info(id)
+  expect(history.item.attempt).toBe(2)
+  expect(history.messages).toHaveLength(1)
+  expect(history.timeline.filter((e) => e.label === 'Additional delivery report')).toHaveLength(1)
+  expect(history.manualOnly).toBe(false)
+  await turn(ctx, id, guest, date + ' morning')
+  expect((await info(id)).item.phase).toBe('review')
+  await ingest(ctx, tenant, [{ ...scan(awb, 1), ndr_id: 'older-copy' }], new Map())
+  expect((await info(id)).item.phase).toBe('review')
+})
+
+it('pauses stale consent when two replicas see a newer failure while a customer is deciding', async () => {
+  const awb = 'X-OVERLAP'
+  const [c] = await ingest(ctx, tenant, [scan(awb, 1)], new Map())
+  const id = c!.id
+  await turn(ctx, id, guest, date + ' afternoon')
+  const before = await info(id)
+  expect(before.pending).toBeTruthy()
+  await Promise.all([ctx, other].map((db) => ingest(db, tenant, [scan(awb, 2)], new Map())))
+  const current = await info(id)
+  expect(current.item.phase).toBe('human')
+  expect(current.pending).toBeUndefined()
+  expect(current.manualOnly).toBe(true)
+  expect(current.timeline.filter((e) => e.label === 'Additional delivery report')).toHaveLength(1)
+  await expect(turn(ctx, id, guest, 'yes', secret(), before.item.version)).rejects.toThrow(
+    'REFRESH_CASE',
+  )
+  await turn(ctx, id, guest, 'yes')
+  await operate(ctx, guest, id, { action: 'take' })
+  await expect(operate(ctx, guest, id, { action: 'release' })).rejects.toThrow('MANUAL_ONLY')
+  expect(tms.writes.size).toBe(0)
+})
+
+it('associates a repeat evaluator start for a later scan with the existing private case', async () => {
+  const awb = 'X-NEW-REPORT',
+    key = secret()
+  tms.events.set(awb, scan(awb, 1))
+  const first = await startEvaluation(ctx, key, awb)
+  tms.events.set(awb, scan(awb, 2))
+  const second = await startEvaluation(ctx, key, awb)
+  expect(second.conversation_id).toBe(first.conversation_id)
+  const c = await load(ctx, first.conversation_id, { kind: 'eval' })
+  expect(c.phase).toBe('human')
+  expect(c.manualOnly).toBe(true)
+})
+
+it('keeps a per-shipment timeline across completed attempts without disclosing another guest’s case', async () => {
+  const awb = 'X-NEXT'
+  const [prior] = await ingest(ctx, tenant, [scan(awb, 1)], new Map())
+  const first = prior!.id
+  await invite(ctx, guest, first)
+  await turn(ctx, first, guest, date + ' evening')
+  await turn(ctx, first, guest, 'yes')
+  expect((await info(first)).item.phase).toBe('resolved')
+  const [later] = await ingest(ctx, tenant, [scan(awb, 2)], new Map())
+  const second = later!.id
+  expect(second).not.toBe(first)
+  const combined = await info(second)
+  expect(combined.item.status).toBe('NDR')
+  expect(combined.item.attempt).toBe(2)
+  expect(combined.timeline.filter((e) => e.label === 'Delivery failed')).toHaveLength(2)
+  expect(combined.timeline.find((e) => e.label === 'Write verified')?.otherAttempt).toBe(1)
+  expect(combined.messages).toHaveLength(1)
+  expect(combined.receipts).toHaveLength(0)
+  const limited = await detail(ctx, operator, second)
+  expect(limited.timeline).toHaveLength(3)
+  expect((await turn(ctx, first, guest, 'Change it again please')).messages).toHaveLength(0)
+  expect((await info(second)).item.phase).toBe('waiting')
+  await turn(ctx, first, guest, 'STOP')
+  expect((await info(second)).item.phase).toBe('opted_out')
+})
+
+it('requires manual review for changes to an already accepted booking, even after takeover', async () => {
+  const id = await testCase('X-FINAL')
+  await turn(ctx, id, guest, date + ' evening')
+  await turn(ctx, id, guest, 'yes')
+  await turn(ctx, id, guest, 'No, can you please change that to morning?')
+  expect((await info(id)).item.phase).toBe('human')
+  await operate(ctx, guest, id, { action: 'take' })
+  await expect(operate(ctx, guest, id, { action: 'release' })).rejects.toThrow('MANUAL_ONLY')
+  await turn(ctx, id, guest, 'confirm it')
+  expect(tms.writes.size).toBe(1)
+  await operate(ctx, guest, id, { action: 'resolve' })
+  expect((await info(id)).item.outcome).toBe('operator')
+})
+
+it('separates all three approvals and verifies the exact address, payment mode and booking', async () => {
+  const awb = 'X-COMBINED',
+    id = await testCase(awb)
+  const text =
+    'Please change my address to Flat 62, Demo Road, near Test School, Chennai 600020, switch to prepaid and deliver on ' +
+    date +
+    ' evening.'
+  await turn(ctx, id, guest, text)
+  expect(tms.writes.size).toBe(0)
+  const signs: string[] = []
+  for (const kind of ['address', 'payment-mode', 'reattempt']) {
+    const row = await load(ctx, id, guest)
+    expect(row.snapshot.proposal?.kind).toBe(kind)
+    const nonce = secret()
+    await turn(ctx, id, guest, 'yes, correct', nonce, row.version)
+    // A network replay must never approve the *next* proposal.
+    await turn(ctx, id, guest, 'yes, correct', nonce, row.version)
+    const detail = await info(id)
+    signs.push(detail.receipts[0]!.approval!)
+    expect(detail.receipts).toHaveLength(signs.length)
+    expect(tms.writes.size).toBe(signs.length)
+  }
+  expect(new Set(signs).size).toBe(3)
+  expect(tms.shipments.get(awb)).toMatchObject({
+    status: 'REATTEMPT_SCHEDULED',
+    payment_mode: 'PREPAID_PENDING',
+    address: {
+      line1: 'Flat 62, Demo Road',
+      landmark: 'Test School',
+      city: 'Chennai',
+      pincode: '600020',
+    },
+    next_attempt: { date, slot: 'evening' },
+  })
+  expect((await info(id)).item.phase).toBe('resolved')
 })

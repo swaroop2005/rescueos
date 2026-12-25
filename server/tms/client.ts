@@ -172,7 +172,12 @@ export class TmsClient {
   async find(awb: string): Promise<Ndr> {
     if (!awbPattern.test(awb)) throw new TmsError('INVALID_AWB', 400)
     const data = await this.read<Page>('ndr?awb=' + encodeURIComponent(awb))
-    const event = data.data.find((row) => row.awb === awb)
+    const event = data.data
+      .filter((row) => row.awb === awb)
+      .sort(
+        (a, b) =>
+          Date.parse(b.attempted_at) - Date.parse(a.attempted_at) || b.attempt_no - a.attempt_no,
+      )[0]
     if (!event) throw new TmsError('NDR_NOT_FOUND', 404)
     return event
   }
@@ -208,9 +213,15 @@ export class TmsClient {
         throw new TmsError('CONFLICT', 409)
       return found
     }
-    if (options.recovering) {
+    // A courier or another operator may already have closed this shipment
+    // since the opening. Do not overwrite or count their work as a rescue.
+    // STOP still goes through immediately, even on a closed order.
+    if (options.recovering || action.kind !== 'opt-out') {
       const done = await verify()
-      if (done) return done
+      if (done) {
+        if (options.recovering) return done
+        throw new TmsError('ALREADY_APPLIED', 409)
+      }
     }
     for (let i = 0; i < 3; i++) {
       let accepted = false

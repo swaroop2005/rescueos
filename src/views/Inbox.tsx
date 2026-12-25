@@ -237,10 +237,17 @@ function Thread({
                 <Headphones />
                 You’re in control
               </span>
-              <Button variant="link" onClick={() => act('release')} disabled={busy}>
-                <RotateCcw />
-                Hand back
-              </Button>
+              {data.manualOnly ? (
+                <Button variant="link" onClick={() => confirm(true)} disabled={busy}>
+                  <ShieldCheck />
+                  Resolve manually
+                </Button>
+              ) : (
+                <Button variant="link" onClick={() => act('release')} disabled={busy}>
+                  <RotateCcw />
+                  Hand back
+                </Button>
+              )}
             </div>
             <form
               className="composer"

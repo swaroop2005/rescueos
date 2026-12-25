@@ -44,6 +44,7 @@ export interface Receipt {
   eventCount?: number
 }
 export interface Journal {
+  otherAttempt?: number | null
   label: string
   actor: string
   at: string
@@ -61,6 +62,7 @@ export interface Conversation {
   hasReply: boolean
   reminder?: string
   operatorNeeded: boolean
+  manualOnly: boolean
   ai: { model: string; ms: number; cost: number; turns: number }[]
 }
 export interface ListResponse {

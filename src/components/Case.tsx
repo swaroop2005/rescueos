@@ -215,6 +215,7 @@ function History({ c }: { c: Conversation }) {
           <strong>{r.label}</strong>
           {r.detail ? <p>{humanize(r.detail)}</p> : null}
           <small>
+            {r.otherAttempt ? 'Attempt ' + r.otherAttempt + ' · ' : ''}
             {r.actor} · {stamp(r.at)}
           </small>
         </li>

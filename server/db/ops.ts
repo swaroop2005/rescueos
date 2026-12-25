@@ -52,6 +52,7 @@ export async function operate(
     release = input.action === 'release',
     resolve = input.action === 'resolve',
     reply = input.action === 'reply'
+  if (release && row.manualOnly) throw new KnownError('MANUAL_ONLY', 409)
   if (take) {
     if (row.owner === a.viewer) return
     if (row.owner && !a.admin) throw new KnownError('IN_USE', 409)
@@ -115,7 +116,8 @@ export async function invite(ctx: Connection, a: Desk, id: string, resume = fals
     throw new KnownError('CLOSED', 409)
   const token = crypto.randomUUID() + crypto.randomUUID()
   const digest = await ctx.vault.digest('invite', token)
-  const resumeSilent = resume && row.phase === 'human' && !row.owner && !row.snapshot.turns
+  const resumeSilent =
+    resume && row.phase === 'human' && !row.manualOnly && !row.owner && !row.snapshot.turns
   const result = await ctx.db.one(sql`
  with owned as (
   update rescue.conversations set private_to=coalesce(private_to,${a.viewer}),
@@ -144,6 +146,8 @@ export async function tryRescue(ctx: Connection, a: Desk, reason: Reason, lang: 
  left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
  where c.tenant=${a.tenant} and e.reason=${reason} and c.phase in ('waiting','human')
    and c.owner is null and c.replied_at is null and c.private_to is null
+   and not exists(select from rescue.related_reports rr where rr.tenant=c.tenant and rr.conversation=c.id and rr.requires_review)
+   and not exists(select from rescue.opt_outs o where o.tenant=c.tenant and o.contact=s.contact)
    and (p.policy is null or (p.policy->'languages') ? ${lang})
  order by (c.lang=${lang}) desc,(c.lang='en') desc,(c.phase='waiting') desc,e.failed_at desc,c.id
  limit 1 for update of c skip locked`)

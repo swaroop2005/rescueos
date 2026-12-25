@@ -51,6 +51,9 @@ export async function turn(
   const row = await load(ctx, id, access)
   if (row.suppressed || row.phase === 'opted_out') return messages()
   if (isOptOut(text)) return withdraw(ctx, row, access, text, source)
+  // Older links cannot reopen a previously resolved attempt. Contact
+  // withdrawal above is still honoured across every shipment for this contact.
+  if (row.superseded) return messages()
   const alreadyReceived = async () =>
     source &&
     ctx.db.one(
@@ -82,10 +85,7 @@ export async function turn(
   let d
   if (row.owner || row.phase === 'human') {
     d = recordOnly(state, 'human', 'Routed to operator')
-  } else if (
-    row.phase === 'syncing' ||
-    (row.phase === 'resolved' && ['reattempt', 'rto'].includes(row.outcome ?? ''))
-  ) {
+  } else if (row.phase === 'syncing' || row.manualOnly) {
     d = recordOnly(state, 'human', 'Customer follow-up needs review')
     d.text = transfer(state.lang)
   } else {

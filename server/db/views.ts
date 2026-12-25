@@ -1,6 +1,6 @@
 import { sql } from './client'
 import { type Connection, scope } from './intake'
-import { KnownError, type Access } from './case'
+import { KnownError, manualOnly, type Access } from './case'
 import type {
   CaseListItem,
   ChatState,
@@ -20,6 +20,9 @@ import type { State } from '../agent/engine'
 export type Desk = Extract<Access, { kind: 'demo' }>
 const visible = (a: Desk) =>
   a.admin ? sql`true` : sql`(c.private_to is null or c.private_to=${a.viewer})`
+const shipmentHistory = (a: Desk) => sql`rescue.conversations h join rescue.timeline_events j
+  on j.tenant=h.tenant and j.conversation=h.id
+  where h.tenant=c.tenant and h.awb=c.awb and ${a.admin ? sql`true` : sql`(h.private_to is null or h.private_to=${a.viewer})`}`
 // Use aliases independent of the TMS customer's identity, including in the shared demo.
 const names =
   'Aarav Aisha Akash Aditi Kabir Kavya Vikram Meera Tara Anika Isha Dev Vihaan Priya Sai Zoya Rahul Shreya Nikhil Neha Aman Pooja Arjun Ravi Anjali Aditya Riya Lakshmi Karthik Nisha Rohan Ishan Sanjay Ritu Sonia Nidhi Pranav Sanya Naina Raghav Divya Varun'.split(
@@ -141,7 +144,11 @@ function summary(action: Action) {
 export async function viewRevision(ctx: Connection, tenant: string, id: string, a?: Desk) {
   const row = await ctx.db.one<{ revision: string }>(sql`
   select concat_ws('-', c.version,coalesce(p.version,0),c.phase,
-    coalesce((select max(e.id) from rescue.timeline_events e where e.tenant=c.tenant and e.conversation=c.id),0),
+    ${
+      a
+        ? sql`(select concat_ws('-',max(j.id),count(*)) from ${shipmentHistory(a)})`
+        : sql`coalesce((select max(e.id) from rescue.timeline_events e where e.tenant=c.tenant and e.conversation=c.id),0)`
+    },
     case when c.owner=${a?.viewer ?? null} then 1 else 0 end,
     to_char(now() at time zone 'Asia/Kolkata','YYYYMMDD')) as revision
   from rescue.conversations c join rescue.shipments s using(tenant,awb)
@@ -158,15 +165,18 @@ export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conv
     transcript: SealedMessage[]
     remark: string
     journal: Journal[]
+    manualOnly: boolean
     operations: (Omit<Receipt, 'summary'> & { payload: string })[]
     usage: Conversation['ai']
   }
   const row = await ctx.db.one<Combined>(sql`
-   select ${fields(a)},c.state,s.payment_mode as mode,c.reminder_at as reminder,e.remark,
+   select ${fields(a)},c.state,s.payment_mode as mode,c.reminder_at as reminder,e.remark,${manualOnly} as "manualOnly",
      ${transcript},
      coalesce((select json_agg(j) from (
-       select at,actor,label,detail from rescue.timeline_events
-       where tenant=c.tenant and conversation=c.id order by at desc,id desc limit 250
+       select j.at,j.actor,j.label,j.detail,case when h.id<>c.id then
+         (select n.attempt from rescue.ndr_events n where n.tenant=h.tenant and n.external_id=h.ndr)
+         end as "otherAttempt" from ${shipmentHistory(a)}
+       order by j.at desc,j.id desc
      ) j),'[]') as journal,
      coalesce((select json_agg(w) from (
        select id,kind,attempts,status,created_at as created,verified_at as verified,
@@ -187,6 +197,7 @@ export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conv
     transcript: entries,
     state,
     journal,
+    manualOnly: needsPerson,
     operations,
     usage,
     ...item
@@ -202,6 +213,7 @@ export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conv
     item: { ...item, name: alias(id) },
     messages: await messages(ctx, a.tenant, id, entries),
     timeline: journal.reverse(),
+    manualOnly: needsPerson,
     receipts,
     ai: usage,
     remark,
