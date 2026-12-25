@@ -1,0 +1,44 @@
+name: Verify RescueOS
+on:
+  workflow_dispatch:
+    inputs:
+      live:
+        type: boolean
+        description: Check the public sandbox and both evaluation routes
+        default: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      RESCUE_URL: https://rescueos.swaroopchandraponnada999.workers.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run scan
+      - run: npm run build
+      - run: npm test
+      - name: Verify migrations and cross-session behavior
+        run: |
+          if ! command -v pg_config >/dev/null || ! test -x "$(pg_config --bindir)/initdb"; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql postgresql-client
+          fi
+          npm run test:db
+      - name: Fresh tenant and lost-response smoke
+        if: inputs.live
+        run: npm run smoke -- "$RESCUE_URL"
+      - name: Desktop and phone browser checks
+        if: inputs.live
+        run: |
+          npx playwright install --with-deps chromium --only-shell
+          npm run e2e
+
