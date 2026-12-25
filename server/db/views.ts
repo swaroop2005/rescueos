@@ -270,7 +270,8 @@ export async function profile(ctx: Connection, a: Desk) {
 export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand' | 'days'>) {
   const data = await ctx.db.one<Snapshot>(sql`
  with cohort as (
-  select c.id,c.awb,c.tenant,c.phase,c.outcome,c.replied_at,c.owner,c.resolved_at,c.opened_at,
+  select c.id,c.awb,c.tenant,c.phase,c.outcome,c.replied_at,c.owner,c.resolved_at,c.opened_at,c.reminder_at,
+    e.failed_at < (select created_at from rescue.tenants where id=${a.tenant}) as inherited,
     e.failed_at,e.reason,e.attempt,
     ${visible(a)} as accessible,
     c.outcome is distinct from 'suppressed' as contacted,
@@ -295,17 +296,29 @@ export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand
     (percentile_cont(0.5) within group(order by extract(epoch from resolved_at-failed_at)) filter(where contacted))::float median,
     (percentile_cont(0.5) within group(order by extract(epoch from resolved_at-opened_at)) filter(where contacted))::float "deskMedian",
     count(*) filter(where not accessible)::int as "privateCount",
+    count(*) filter(where contacted and inherited)::int as backlog,
+    count(*) filter(where contacted and not inherited and opened_at between failed_at and failed_at+interval '30 minutes')::int as "onTime",
+    extract(epoch from now()-min(failed_at) filter(where resolved_at is null))::float as oldest,
+    count(reminder_at)::int reminders,
+    count(*) filter(where phase='human' and owner is null and replied_at is null and accessible)::int as silence,
+    count(*) filter(where phase='human' and owner is null and replied_at is not null and accessible)::int as "repliedHandoffs",
     count(*) filter(where phase='human' and owner is null and accessible)::int urgent,
     count(*) filter(where phase='waiting')::int awaiting,count(*) filter(where resolved_at is null)::int open
     from cohort
  )
- select stats.*,
+ , actions as (
+   select count(*) filter(where a.status='verified')::int as "verifiedActions",
+     count(*) filter(where a.status='blocked')::int as blocked,
+     count(*) filter(where a.status in ('pending','sending'))::int as verifying
+   from rescue.actions a join cohort c on c.tenant=a.tenant and c.id=a.conversation
+ )
+ select stats.*,actions.*,
    coalesce((select sum(estimated_inr)::float from rescue.ai_usage u join cohort c on u.tenant=c.tenant and u.conversation=c.id),0) cost,
    (select last_sync from rescue.tenants where id=${a.tenant}) as "lastSync",
    coalesce((select json_agg(history) from history),'[]') as history,
    coalesce((select json_agg(reasons) from reasons),'[]') as reasons,
    coalesce((select json_agg(outcomes) from outcomes),'[]') as outcomes
- from stats`)
+ from stats cross join actions`)
   if (!data) throw new KnownError('NO_SNAPSHOT', 503)
   return data
 }

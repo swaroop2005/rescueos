@@ -25,6 +25,7 @@ import { ago, count, duration, languages, palette } from '../format'
 import type { PageProps } from '../Desk'
 import { reasons } from '../../shared/domain'
 import type { Snapshot } from '../../shared/console'
+import { Scorecard } from '../components/Scorecard'
 import { useMedia } from '../useMedia'
 
 const periods = [
@@ -98,7 +99,7 @@ function Indicators({ stats, filters }: { stats: Snapshot; filters: Record<strin
       label: 'Rescue rate',
       icon: LifeBuoy,
       value: stats.rate === null ? '—' : stats.rate.toFixed(1) + '%',
-      sub: count(stats.positive) + ' recovered',
+      sub: count(stats.positive) + ' verified recoveries',
       color: '#8864d8',
       series: groups.map((x) => (x.reports ? x.rescued / x.reports : 0)),
       tip: 'Unique shipments with a verified reattempt, address fix or prepaid request ÷ contacted shipments. Confirmed delivery is measured separately when courier data is available.',
@@ -357,6 +358,7 @@ export function Overview({ profile, start }: PageProps) {
   const days = url.searchParams.get('days') || '0'
   const filters = { brand, days }
   const update = (next: Partial<typeof filters>) => go(query('/', { ...filters, ...next }), true)
+  const [explain, show] = useState(false)
   const stats = useMetrics(filters)
   const attention = useList({ ...filters, limit: 6, phase: 'attention', sort: 'priority' })
   const data = stats.data
@@ -365,7 +367,14 @@ export function Overview({ profile, start }: PageProps) {
       <div className="page-head">
         <div>
           <h1>Overview</h1>
-          <p>Delivery recovery · {brand || 'All brands'}</p>
+          <p className="score-intro">
+            <span>Delivery recovery across {brand || 'all brands'}</span>
+            {data && (
+              <button onClick={() => show(true)}>
+                Pilot scorecard <ChevronRight size={14} />
+              </button>
+            )}
+          </p>
         </div>
         <div className="controls">
           <Picker
@@ -402,6 +411,14 @@ export function Overview({ profile, start }: PageProps) {
         </div>
       ) : (
         <>
+          {explain && (
+            <Scorecard
+              data={data}
+              filters={filters}
+              period={periods.find((p) => p.value === days)?.label || 'All time'}
+              close={() => show(false)}
+            />
+          )}
           <Indicators stats={data} filters={filters} />
           <div className="charts">
             <Volume stats={data} hourly={days === '1'} />
@@ -412,6 +429,11 @@ export function Overview({ profile, start }: PageProps) {
               <div className="inline-title">
                 <h2>Needs attention</h2>
                 <span className="count-pill">{count(data.urgent)}</span>
+                {data.urgent > 0 && (
+                  <span className="attention-replies">
+                    {count(data.repliedHandoffs)} with replies
+                  </span>
+                )}
               </div>
               <Button
                 variant="link"
@@ -464,7 +486,7 @@ export function Overview({ profile, start }: PageProps) {
                         <td>{item.brand}</td>
                         <td>
                           <span className={cn('reason-label', item.replied ? 'orange' : 'gray')}>
-                            {item.replied ? 'Agent requested' : 'No reply'}
+                            {item.replied ? 'Needs operator' : 'No reply'}
                           </span>
                         </td>
                         <td>{languages[item.lang]}</td>

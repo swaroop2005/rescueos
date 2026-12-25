@@ -71,6 +71,15 @@ export interface ListResponse {
 }
 export interface Snapshot {
   privateCount: number
+  backlog: number
+  onTime: number
+  oldest: number | null
+  silence: number
+  repliedHandoffs: number
+  reminders: number
+  verifiedActions: number
+  blocked: number
+  verifying: number
   total: number
   contacted: number
   replied: number

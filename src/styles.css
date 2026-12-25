@@ -365,3 +365,25 @@ kbd{font:500 10.5px/18px 'Inter Variable',sans-serif;letter-spacing:.01em;border
 @media(prefers-reduced-motion:reduce){
  *:not(.spin),*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* The scorecard keeps the recovery proxy and downstream business goals distinct. */
+.score-intro,.score-intro button,.scorecard h3{display:flex;align-items:center}
+.score-intro{gap:11px;flex-wrap:wrap;row-gap:4px}
+.score-intro button{gap:2px;font-size:12px;font-weight:570;color:var(--dark-teal)}
+.score-intro button:before{content:"";width:1px;height:12px;background:#d5dde2;margin-right:9px}
+.score-intro button:hover{text-decoration:underline}
+.modal.scorecard{width:min(546px,calc(100vw - 24px))}
+.scorecard .modal-head{position:sticky;top:0;z-index:1;background:white}
+.scorecard .modal-content section+section{padding-top:17px;margin-top:16px;border-top:1px solid var(--line)}
+.scorecard h3{gap:8px;margin-bottom:7px}
+.scorecard h3 svg{height:17px;width:17px;color:var(--teal)}
+.scorecard .pair-list>div{padding:4px 0}
+.scorecard .pair-list dd{font-variant-numeric:tabular-nums;flex-shrink:0;max-width:45%}
+.scorecard .modal-content p{margin-top:7px;font-size:12px;color:var(--slate);line-height:1.6}
+.scorecard .btn.primary{margin-top:18px;width:100%}
+.score-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:13px 0 8px}
+.score-actions>div{display:grid;gap:3px;background:#f5f7fa;border-radius:9px;padding:9px 13px}
+.score-actions>div:first-child{background:#e9f7f3;color:var(--dark-teal)}
+.score-actions span,.attention-replies{font-size:11.5px;color:var(--slate)}
+.score-actions b{font-size:18px}
+@media(max-width:720px){.score-intro span,.score-intro button:before,.attention-replies{display:none}.scorecard .pair-list>div{font-size:12px}.scorecard .modal-head{padding-block:14px}.score-actions>div{padding-inline:9px}}

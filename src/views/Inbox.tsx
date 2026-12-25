@@ -51,7 +51,7 @@ import { useMedia } from '../useMedia'
 
 const queueOptions = [
   ['open', 'All open'],
-  ['engaged', 'Agent requested'],
+  ['engaged', 'Replied · needs agent'],
   ['attention', 'Needs attention'],
   ['mine', 'Assigned to me'],
   ['active', 'In progress'],
@@ -63,7 +63,7 @@ const queueOptions = [
 function hint(x: CaseListItem) {
   if (x.outcome) return outcomeNames[x.outcome] ?? 'Closed'
   if (x.owner) return x.owner === 'me' ? 'Under your control' : 'With operator'
-  if (x.phase === 'human') return x.replied ? 'Asked for an agent' : 'No response after reminder'
+  if (x.phase === 'human') return x.replied ? 'Needs an operator' : 'No response after reminder'
   if (x.phase === 'review') return 'Waiting for confirmation'
   if (x.phase === 'active') return 'Conversation in progress'
   if (x.phase === 'syncing') return 'Checking the TMS'

@@ -140,6 +140,11 @@ it('uses single-use invitations, private guest access, approvals and immutable e
   const own = await snapshot(ctx, guest, { brand: '', days: 0 })
   const publicStats = await snapshot(ctx, operator, { brand: '', days: 0 })
   expect(own.positive).toBe(1)
+  expect(own.verifiedActions).toBe(1)
+  expect(own.backlog).toBe(own.contacted)
+  expect(own.onTime).toBe(0)
+  expect(own.oldest).toBeGreaterThan(0)
+  expect(own.urgent).toBe(own.repliedHandoffs + own.silence)
   expect(publicStats.privateCount).toBe(1)
   expect(publicStats.total).toBe(own.total)
   expect((await list(ctx, operator, listQuery.parse({ search: 'X-PRIVATE' }))).items).toHaveLength(
