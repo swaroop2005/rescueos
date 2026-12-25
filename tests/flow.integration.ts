@@ -281,6 +281,41 @@ it('expires abandoned turns and blocks stale authorization after a brand edit', 
   await ctx.db.rows(
     sql`update rescue.conversations set processing=gen_random_uuid(),lease_until=now()-interval '2 minutes' where id=${stale}`,
   )
-  await tick(ctx)
+  expect(await tick(ctx)).toMatchObject({ recovery: 0, cleanup: 0 })
   expect((await info(stale)).item.phase).toBe('human')
+})
+it('recovers an accepted booking after verification went offline and the worker restarted', async () => {
+  const awb = 'X-RESTART'
+  tms.events.set(awb, failed(awb))
+  const first = await startEvaluation(ctx, secret(), awb)
+  const id = first.conversation_id
+  const access = { kind: 'eval' } as const
+  await turn(ctx, id, access, date + ' afternoon')
+  // Inject a lost reply, followed by an outage of every read-back in this invocation.
+  tms.after(async () => {
+    throw new Error('Lost response')
+  })
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/' + awb) && init?.method === 'GET')
+      return new Response(null, { status: 503 })
+    return tms.send(input, init)
+  })
+  const answer = await turn(ctx, id, access, 'yes')
+  expect(answer.messages[0]?.text).not.toContain('scheduled for')
+  expect((await load(ctx, id, access)).phase).toBe('syncing')
+  const [action] = await ctx.db.rows<{ id: string; status: string; attempts: number }>(
+    sql`update rescue.actions set next_try=now()-interval '1 minute' where conversation=${id} returning id,status,attempts`,
+  )
+  expect(action).toMatchObject({ status: 'pending', attempts: 1 })
+  expect(tms.writes.has(action!.id)).toBe(true)
+  vi.stubGlobal('fetch', tms.send)
+  // An independent connection claims the pending action, checks the TMS and finds the write.
+  expect(await tick(other)).toMatchObject({ recovery: 1 })
+  expect(await tick(ctx)).toMatchObject({ recovery: 0 })
+  expect((await load(ctx, id, access)).phase).toBe('resolved')
+  expect(tms.calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  expect(tms.shipments.get(awb)?.timeline).toHaveLength(1)
+  expect(
+    await ctx.db.one(sql`select status,attempts from rescue.actions where id=${action!.id}`),
+  ).toEqual({ status: 'verified', attempts: 2 })
 })

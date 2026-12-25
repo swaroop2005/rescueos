@@ -128,7 +128,7 @@ async function repair(ctx: Connection) {
   }>(sql`
     select a.tenant,t.kind,a.conversation,a.id from rescue.actions a join rescue.tenants t on t.id=a.tenant
     where (t.kind='demo' or t.expires_at>now()) and (
-      (status='pending' and next_try<=now() and (attempts>0 or created_at<now()-interval '15 seconds')) or (status='sending' and lease_until<=now()))
+      (status='pending' and next_try<=now() and (attempts>0 or a.created_at<now()-interval '15 seconds')) or (status='sending' and lease_until<=now()))
     order by (a.kind='opt-out') desc,next_try limit 2`)
   for (const job of jobs) {
     await runOperation(
