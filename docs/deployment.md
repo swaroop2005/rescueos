@@ -18,6 +18,8 @@ npx wrangler login
 npx wrangler whoami
 ```
 
+Before pushing, run `npm run scan` after staging. The [check](../scripts/scan.mjs) reads the Git index, rejects private configuration files and checks [.env.example](../.env.example) for filled settings. Only `EVAL_ENABLED` and `SYNTHETIC_WRITES` may contain their documented flags. Inspect the staged diff as well. This check cannot detect every secret.
+
 Confirm the intended Cloudflare account, free Workers plan and workers.dev subdomain. The configuration contains two Worker names. Choose different names if your account already has services with those names, and update the `MCP` binding to match.
 
 ### 1. Prepare Supabase PostgreSQL
@@ -47,6 +49,8 @@ Copy `wrangler.jsonc` to `wrangler.local.jsonc` and replace `YOUR_HYPERDRIVE_ID`
 The [signed-in problem statement](https://indiaaiopen.acciojob.com/aiopen/) now lists the [replacement sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/). The ZIP still names the former host. Use a new key for this server. Never send an old key or a pending approval from the previous server to a replacement.
 
 Apply migration 004 before the Worker change. It leaves historical tenants unlabelled and allows one demo per transport origin. The app derives each new tenant ID from the origin and key. Chat access, intake, reminders, retries and report imports are scoped to the current origin. The host is pinned in [the client](../server/tms/client.ts). Requests cannot select an arbitrary server.
+
+Deploy the new origin and its fresh `DEMO_TMS_KEY` together using the secrets file in step 3. Keep the existing encryption and owner keys. In a fresh browser, confirm that the desk contains a report from the new demo tenant and the last transport check advances. The readiness probe tests database access and a judge smoke run uses separate credentials. Neither verifies the demo key.
 
 Keep the old deployment and its credentials together for rollback. Check pending operations before a rollback. Changing back to an older Worker that predates origin isolation requires pausing recovery or isolating the old database first.
 

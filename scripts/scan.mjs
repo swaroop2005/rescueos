@@ -2,9 +2,26 @@
 import { execFileSync } from 'node:child_process'
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 4_000_000 })
 const names = git('ls-files', '-z').split('\0').filter(Boolean)
+// Only two public flags can have values in the committed example.
+// Any future variable must be blank until it is explicitly reviewed.
+function safeExample(content) {
+  return content.split(/\r?\n/).every((line) => {
+    const value = line.trim()
+    return (
+      !value ||
+      value.startsWith('#') ||
+      /^[A-Z][A-Z0-9_]*=$/.test(value) ||
+      /^EVAL_ENABLED=(?:true|false)$/.test(value) ||
+      /^SYNTHETIC_WRITES=[01]$/.test(value)
+    )
+  })
+}
+
 for (const file of names) {
+  const example = file === '.env.example'
   if (
-    /\.(?:jsonl|pem|env|zip|crt|dump|local\..+)$|^\.dev\.vars|private-inputs|node_modules/.test(
+    !example &&
+    /\.(?:jsonl|pem|env|zip|crt|dump|secret|local\..+)$|(?:^|\/)(?:\.env|\.dev\.vars)(?:\.|$)|private-inputs|node_modules/i.test(
       file,
     )
   ) {
@@ -12,9 +29,10 @@ for (const file of names) {
     process.exitCode = 1
     continue
   }
-  if (!/\.(?:md|tsx?|js|mjs|jsonc?|yml|html|sql|css|sh)$/.test(file)) continue
+  if (!example && !/\.(?:md|tsx?|js|mjs|jsonc?|ya?ml|html|svg|txt|sql|css|sh)$/.test(file)) continue
   const content = git('show', ':' + file)
   if (
+    (example && !safeExample(content)) ||
     /gsk_[A-Za-z0-9]{20,}|github_pat_[\w]{15,}|gh[psoru]_[A-Za-z0-9]{25,}|postgres(?:ql)?:\/\/[^/\s]*:[^@\s]+@|BEGIN (?:RSA )?PRIVATE KEY|\/home\/[a-z].+\/private-inputs|api_key['"]?\s*:\s*['"][^'"\s]{22,}/i.test(
       content,
     )
