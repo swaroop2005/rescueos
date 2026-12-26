@@ -296,6 +296,35 @@ test('search, keyboard shortcuts and operator menu work without a pointer', asyn
   await expect(page.locator('.conversation-id')).toContainText(selected)
 })
 
+test('previous rows remain readable and inactive until new filters load', async ({ page }) => {
+  await page.goto('/shipments')
+  const results = page.locator('.shipment-results')
+  await expect(results.locator('tbody tr').first()).toBeVisible()
+  let release!: () => void
+  const pause = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/desk/cases?**', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('brand') === 'Wakefit') await pause
+    await route.continue()
+  })
+  try {
+    await choose(page, 'Brand', 'Wakefit')
+    await expect(results).toHaveAttribute('aria-busy', 'true')
+    await expect(results).toHaveJSProperty('inert', true)
+    await expect(results).toHaveCSS('opacity', '1')
+    await expect(page.locator('.field-search [role="status"]')).toHaveText('Updating shipments…')
+    await expect(page.locator('.field-search .spin')).toBeVisible()
+    await accessibility(page)
+  } finally {
+    release()
+  }
+  await expect(results).toHaveAttribute('aria-busy', 'false')
+  await expect(results).toHaveJSProperty('inert', false)
+  await expect(results.locator('tbody tr').first()).toContainText('Wakefit')
+  await expect(page.locator('.field-search .spin')).toHaveCount(0)
+})
+
 test('keeps only named shipment filters when saving a view on this device', async ({ page }) => {
   await page.goto('/shipments')
   const search = page.getByRole('textbox', { name: 'Search shipments' })

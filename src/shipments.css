@@ -146,13 +146,30 @@
   color: var(--deep-accent);
   background: var(--tint);
 }
-.shipment-results {
-  transition: opacity 0.13s;
-}
 .shipment-results[aria-busy='true'] {
-  opacity: 0.48;
-  cursor: wait;
+  position: relative;
   pointer-events: none;
+}
+.shipment-results[aria-busy='true']::before {
+  content: '';
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 2px;
+  background: var(--accent);
+}
+.shipment-toolbar .field-search .spin {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shipment-results[aria-busy='true']::before {
+    background: linear-gradient(var(--accent), var(--accent)) left/25% 100% no-repeat var(--line);
+    animation: updating-shipments 1.15s ease-in-out infinite alternate;
+  }
+}
+@keyframes updating-shipments {
+  to {
+    background-position: right;
+  }
 }
 .shipment-list .data-table :is(th, td) {
   padding-inline: 11px;

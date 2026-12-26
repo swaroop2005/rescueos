@@ -3,6 +3,7 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import {
   ArrowRight,
   ChevronRight,
+  LoaderCircle,
   MessageCirclePlus,
   Search,
   SlidersHorizontal,
@@ -142,7 +143,10 @@ export default function Shipments({ profile, start }: PageProps) {
       <section className="shipment-list">
         <div className="shipment-toolbar">
           <div className="field-search">
-            <Search />
+            {data.isPlaceholderData ? <LoaderCircle className="spin" /> : <Search />}
+            <span className="sr-only" role="status">
+              {data.isPlaceholderData ? 'Updating shipments…' : ''}
+            </span>
             <input
               aria-label="Search shipments"
               placeholder="AWB, brand or city"
