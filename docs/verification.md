@@ -1,19 +1,19 @@
 # What was tested
 
-[Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51898985154) · [Deployment guide](deployment.md)
+[Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51904110629) · [Deployment guide](deployment.md)
 
 ## Release checks
 
-The [interface](design.md) and backend in version 1.1.0 are deployed from [f4379a9](https://github.com/swaroop2005/rescueos/tree/f4379a9). The [browser tests](../tests/browser/desk.spec.ts) use Linux browsers and emulated phone widths. No physical devices were involved.
+Version 1.1.1 uses the [name-first queue and on-demand transport status](design.md) deployed from [5c9142c](https://github.com/swaroop2005/rescueos/tree/5c9142c). The menu gives the last report check in India time. The header warns about delays or unverified updates. The [browser tests](../tests/browser/desk.spec.ts) use Linux browsers and emulated phone widths. No physical devices were involved.
 
 | Where | Result | Scope |
 |---|---|---|
-| [Independent build](https://github.com/swaroop2005/rescueos/actions/runs/51898985154) | 528 unit, 32 PostgreSQL and 22 Chromium checks passed | Clean install, disposable database and local TMS. Includes the lost operator response, a delayed filter request and an opening frame of the date picker. |
-| Compiled HTTPS rehearsal | 24 checks passed in each of Chromium, Firefox and WebKit | Same application bundle with 100 fictional shipments, three recorded anonymous benchmark reports and a simulated TMS. The deployment-only tests cover stale assets and the benchmark explorer. Models are offline. |
-| Public Worker | 14 guest checks passed per engine | Real public reads and a rejected guest policy update. Tests deliberately simulate missing assets, an access error, a cooldown, delayed filters, blocked write counters and one benchmark mismatch. The owner menu was also checked using a real session, a local draft reset and sign-out. |
-| Layout and interaction | 44 widths across five routes | Checked for overflow and overlapping controls. Audited selected states with axe's WCAG 2.0/2.1 A and AA rules. Tested menus, dialogs, chart details and the drawer on their first frame and with reduced motion. These checks cover a subset of accessibility needs. |
+| [Independent build](https://github.com/swaroop2005/rescueos/actions/runs/51904110629) | 528 unit, 32 PostgreSQL and 23 Chromium checks passed | Clean install, disposable database and local TMS. Includes the lost operator response, a delayed filter request and an opening frame of the date picker. |
+| Compiled HTTPS rehearsal | 25 checks passed in each of Chromium, Firefox and WebKit | Same application bundle with 100 fictional shipments, three recorded anonymous benchmark reports and a simulated TMS. The deployment-only tests cover stale assets and the benchmark explorer. Models are offline. |
+| Public Worker | 15 guest checks passed per engine | Real public reads and a rejected guest policy update. Tests deliberately simulate missing assets, an access error, a cooldown, delayed filters, blocked write counters and one benchmark mismatch. The owner menu was also checked using a real session, a local draft reset and sign-out. |
+| Layout and interaction | 44 widths across five routes | The five routes passed overflow and overlap checks. The header also fit at 52 widths with simulated normal, pending, blocked and delayed reports. Automated scans found no violations of the selected axe WCAG 2.0/2.1 A and AA rules in these five initial views. Tested menus, dialogs, chart details and the drawer on their first frame and with reduced motion. These checks cover a subset of accessibility needs. |
 
-In two additional Chromium trials on the public Worker, a customer reported prior payment and another disputed the courier report. The payment check survived operator takeover. The dispute appeared on the scorecard. Neither interaction approved a TMS action.
+In two additional Chromium trials on version 1.1.0 of the public Worker, a customer reported prior payment and another disputed the courier report. The payment check survived operator takeover. The dispute appeared on the scorecard. Neither interaction approved a TMS action.
 
 At 10:22 IST on 26 December 2026, four existing synthetic shipments exercised both live evaluator routes in English, Hindi, Hinglish and Tamil. Each repeated start returned the same conversation and opening. The first proposal was 29 December in the morning. Each correction changed the window to evening, retaining the day. These checks stopped before consent. The four corresponding sandbox shipment records remained unchanged.
 
@@ -37,7 +37,7 @@ At 02:25 IST on 26 December, a [synthetic browser test](https://github.com/swaro
 
 At 05:40 IST a [post-idle run](https://github.com/swaroop2005/rescueos/actions/runs/51868886357) failed before starting a conversation. Independent calls reproduced HTTP 500 on the sandbox’s tenant and NDR creation endpoints. Existing shipment reads still worked. A seeded evaluator case remained unverified for five cycles, then went to the desk. The shipment timeline still contained only the initial delivery failure. There was one pending message and one handoff. The unverified action earned no recovery credit.
 
-An [independent cloud check](https://github.com/swaroop2005/rescueos/actions/runs/51883392050/job/160407814828) returned HTTP 500 on all four attempts to create a tenant. At 10:20 IST a direct reattempt request to the sandbox still returned 500. Reading the isolated shipment afterwards showed no appointment and zero reschedules. A successful report read does not establish that writes are available.
+An [independent cloud check](https://github.com/swaroop2005/rescueos/actions/runs/51883392050/job/160407814828) returned HTTP 500 on all four attempts to create a tenant. At 11:10 IST a direct reattempt request to the sandbox still returned 500. Reading the isolated shipment afterwards showed no appointment and zero reschedules. A successful report read does not establish that writes are available.
 
 The [fixture helper](../scripts/sandbox-fixture.ts) retries test setup on 429 or 5xx with backoff, a bounded wait and the same idempotency key. A failed call to an evaluator endpoint fails the smoke test immediately. The workflow runs browser and scheduler checks before tenant creation to retain their evidence during outages.
 
