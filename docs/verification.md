@@ -1,6 +1,6 @@
 # What was tested
 
-[Current dialogue checks](#version-13-dialogue-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51939651027) · [Deployment guide](deployment.md)
+[Current dialogue checks](#version-13-dialogue-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51967308568) · [Deployment guide](deployment.md)
 
 ## Version 1.2.0 on the replacement sandbox
 
@@ -105,7 +105,7 @@ The pack's conversation file had the SHA-256 prefix `1680220df6d1`. There were *
 | Offline logic | 94/94 | 88/88 | 69/69 | 49/49 | 300 | 0 | 0 |
 | Hosted inference with local controls | 94/94 | 88/88 | 69/69 | 49/49 | 300 | 0 | 0 |
 
-In the hosted replay, 150 Gemma replies and two Qwen replies were usable. Two of the 154 attempts were unavailable. Local rules still produced the expected outcomes. The 21 no-reply cases are expected handoffs, so a correct trace can be a pass while the shipment remains unresolved. Three hundred passes do not represent three hundred rescues.
+In that earlier replay, 150 Gemma replies and two Qwen replies were usable. Two of the 154 attempts were unavailable. Local rules still produced the expected outcomes. The 21 no-reply cases are expected handoffs, so a correct trace can be a pass while the shipment remains unresolved. Three hundred passes do not represent three hundred rescues.
 
 | Expected result | Count | Required behaviour |
 |---|---:|---|
@@ -123,7 +123,7 @@ In the hosted replay, 150 Gemma replies and two Qwen replies were usable. Two of
 
 ## Comparing the providers
 
-The [24-phrase test](../evaluation/interpretation.ts) runs the same invented, vocabulary-filtered requests directly through each provider via MCP. It tests intent classification in isolation, six examples per language. The [recorded results](../evaluation/intent-snapshot.json) are also available in Agent Lab under **Compare models**.
+The earlier [24-phrase test](../evaluation/interpretation.ts) runs the same invented, vocabulary-filtered requests directly through each provider via MCP. It tests intent classification in isolation, six examples per language. The [recorded results](../evaluation/intent-snapshot.json) are also available in Agent Lab under **Compare models**.
 
 | Model | Matches | Unavailable | Median response | Estimated cost of 24 |
 |---|---:|---:|---:|---:|
@@ -132,7 +132,7 @@ The [24-phrase test](../evaluation/interpretation.ts) runs the same invented, vo
 
 Gemma marked the Tamil request for a person as uncertain. Qwen recognised it. Explicit requests for a human are also checked locally before inference. The small comparison cannot establish a ranking. Gemma is first because of [available capacity and cost](https://developers.cloudflare.com/workers-ai/platform/pricing/). [Qwen](https://console.groq.com/docs/model/qwen/qwen3.8-27b) handles provider or schema failures within its smaller [free allowance](https://console.groq.com/docs/rate-limits).
 
-**Cost interpretation** — At an assumed ₹85/USD, [the estimator](../server/db/conversations.ts) uses dollars per million tokens. Input/output rates are 0.10/0.30 for Gemma and 0.80/4.00 for Qwen. The hosted 300-row run reported ₹0.371 of estimated inference for successful responses. The pilot used free plans, with **₹0 billed**. Agent Lab divides metered demo inference by distinct contacted demo shipments ending in a verified positive action. This figure excludes unknown usage from failed or superseded replies, benchmark traffic, labour and channel costs. It is unavailable when there are no qualifying shipments. A cost per completed delivery requires final scans.
+**Cost interpretation** — At an assumed ₹85/USD, [the estimator](../server/db/conversations.ts) uses dollars per million tokens. Input/output rates are 0.10/0.30 for Gemma and 0.80/4.00 for Qwen. The earlier 300-row run at 5f4f695 reported ₹0.371 of estimated inference for successful responses. The pilot used free plans, with **₹0 billed**. Agent Lab divides metered demo inference by distinct contacted demo shipments ending in a verified positive action. This figure excludes unknown usage from failed or superseded replies, benchmark traffic, labour and channel costs. It is unavailable when there are no qualifying shipments. A cost per completed delivery requires final scans.
 
 **Worked example from the desk, 26 December at 16:11 IST** — The replacement sandbox had 2,000 synthetic reports, 174 conversations with replies, 117 terminal outcomes and 85 distinct positive recoveries. Estimated model usage was ₹0.104635, or about **₹0.0012 per verified recovery**. The median among terminal cases was about 18 minutes 35 seconds from chat opening and 55 hours 17 minutes from failure. The historical backlog explains most of the difference. Operator role-plays and browser tests drove the responses. The 1,826 unanswered reports make the displayed recovery percentage unsuitable for predicting real customer behaviour.
 
@@ -171,6 +171,8 @@ npm run report -- "$RESULTS_DIR/hosted.json" "$(git rev-parse --short HEAD)"
 [The importer](../evaluation/report.ts) validates the report shape and counts and stores only scenario numbers, safe outcome codes, event labels and aggregate measurements. The desk shows the three most recent runs. Opening a trace plays back these recorded stages without sending more requests to either model or TMS.
 
 ## Version 1.3 dialogue checks
+
+[GitHub’s clean checkout](https://github.com/swaroop2005/rescueos/actions/runs/51967308568) of [37f1e70](https://github.com/swaroop2005/rescueos/tree/37f1e70) passed the scan, build, unit and database suites, local rehearsal, hosted scheduler, 16 public browser checks and fresh-tenant smoke test. The latter checked the judge endpoints and all five updates. A standalone client deliberately discarded a successful courier response and found one booking. The 38 public assets also matched the local build byte for byte in a separate check.
 
 The question was whether a model improves the **next turn** when someone asks about a parcel, interrupts a review or describes a time indirectly. The pilot alone cannot settle this. It contains repeated wording and we used it while developing the product.
 

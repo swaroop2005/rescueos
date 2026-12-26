@@ -122,7 +122,7 @@ The supplied scenarios informed development. They are an in-sample benchmark. No
 
 ## What passed
 
-[Version 1.3 checks](docs/verification.md#version-13-dialogue-checks) cover multilingual conversation, corrections and repeated approvals on the replacement sandbox. Hosted and offline replays each matched 300/300 supplied outcomes across 130 distinct customer sequences using simulated transport. Separate [paired checks](evaluation/dialogue.ts) probe questions and indirect preferences that the supplied cases rarely exercise. [Cloud verification](https://github.com/swaroop2005/rescueos/actions/workflows/verify.yml) covers both evaluation routes and recovery after a lost response.
+[Version 1.3 checks](docs/verification.md#version-13-dialogue-checks) cover multilingual conversation, corrections and repeated approvals on the replacement sandbox. Hosted and offline replays each matched 300/300 supplied outcomes across 130 distinct customer sequences using simulated transport. Separate [paired checks](evaluation/dialogue.ts) probe questions and indirect preferences that the supplied cases rarely exercise. [Cloud verification](https://github.com/swaroop2005/rescueos/actions/runs/51967308568) covered both evaluation routes and recovery after a lost response.
 
 ## Run it locally
 

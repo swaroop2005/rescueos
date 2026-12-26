@@ -115,7 +115,7 @@ Open **Overview → Pilot scorecard**. Separate inherited backlog from new failu
 
 ## Give an honest answer about accuracy and cost
 
-The 300 supplied rows cover 130 distinct turn sequences and informed development. All passed a replay with simulated TMS and a fixed Monday. Two of 154 hosted interpretation calls failed, and the agent still chose the expected outcomes. A polite refusal, correct STOP or handoff can pass without a rescue.
+The 300 supplied rows cover 130 distinct turn sequences and informed development. All passed a replay with simulated TMS and a fixed Monday. One of 154 hosted interpretation requests was unavailable. Local logic handled it. A polite refusal, correct STOP or handoff can pass without a rescue. On 68 harder examples, the engine matched 19 locally and 68 with model help after fixes. These are development checks.
 
 Pilot spend was ₹0. Agent Lab estimates token costs per verified positive shipment. Actual costs need final scans, messaging and labour. A booking proves no freight saving.
 
