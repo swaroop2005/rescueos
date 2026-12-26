@@ -23,6 +23,7 @@ const context = {
   policy: defaultPolicy,
 }
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 describe('private MCP boundary with simulated inference', () => {
@@ -131,6 +132,57 @@ describe('private MCP boundary with simulated inference', () => {
       language: 'en',
       words: input.words,
     })
+  })
+  it('allows the backup to interpret a masked day when Gemma is too slow', async () => {
+    vi.useFakeTimers()
+    let primary: AbortSignal | undefined
+    const send = vi.fn(async (_target: unknown, _init: RequestInit) =>
+      Response.json({
+        choices: [
+          { message: { content: JSON.stringify({ ...inference, day: 3, slot: 'evening' }) } },
+        ],
+      }),
+    )
+    vi.stubGlobal('fetch', send)
+    const result = interpret(
+      {
+        AI: {
+          run: (_model, _data, options) => {
+            primary = options?.signal
+            return new Promise(() => {}) // Ignores cancellation as a stalled transport could.
+          },
+        },
+        GROQ_KEY: 'test-only',
+      },
+      { ...input, words: 'day after work', dayOffset: 3 },
+    )
+    await vi.advanceTimersByTimeAsync(2799)
+    expect(send).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2)
+    expect(primary?.aborted).toBe(true)
+    expect((await result).provider).toBe('qwen')
+    expect(send).toHaveBeenCalledOnce()
+    const body = JSON.parse(String(send.mock.calls[0]![1].body))
+    expect(JSON.parse(body.messages[1].content)).toEqual({
+      context: 'delivery',
+      language: 'en',
+      words: 'day after work',
+      dayOffset: 3,
+    })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+  it('clears the deadline on fast success and never calls the backup', async () => {
+    vi.useFakeTimers()
+    const send = vi.fn()
+    vi.stubGlobal('fetch', send)
+    const result = await interpret(
+      { AI: { run: async () => example }, GROQ_KEY: 'test-only' },
+      input,
+    )
+    expect(result.provider).toBe('gemma')
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(6500)
+    expect(send).not.toHaveBeenCalled()
   })
   it('never delegates assent, opt-out, financial promises, credentials or free-form addresses', async () => {
     const spy = vi.fn().mockRejectedValue(Error('No provider'))

@@ -53,6 +53,8 @@ The location parser separates a shipping label from delivery instructions, so �
 
 For example, “I am home now. Can the driver come back?” can produce a delivery intent. The assistant then asks which date works. A proposal still needs an allowed date and slot. A model response cannot schedule a visit, cancel an order, authorise itself, write an address or send free-form promises. The coordinator validates typed suggestions, prefers explicit corrections, and can ask a question or hand over when inference fails. Direct STOP, sensitive address collection and confirmation work without inference.
 
+Automatic interpretation gives Gemma 2.8 seconds when a backup is available. If it takes longer, the private service requests cancellation, ignores any late reply and tries Qwen with the same filtered input for up to 2.5 seconds. The public service allows 6.5 seconds for the whole MCP exchange. A model outage can lead to a follow-up question. It cannot authorise a change.
+
 ### Following a customer’s correction
 
 Suppose it is Saturday 26 December in India. “Thursday afternoon?” falls outside the allowed window. RescueOS keeps the time and offers Saturday, Monday or Tuesday. “32nd December?” fails the calendar check. “29 afternoon?” selects Tuesday 29 December for review.

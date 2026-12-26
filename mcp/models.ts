@@ -8,7 +8,7 @@ import {
 } from '../shared/interpret'
 
 export interface ModelEnv {
-  AI: { run(model: string, input: unknown): Promise<unknown> }
+  AI: { run(model: string, input: unknown, options?: { signal: AbortSignal }): Promise<unknown> }
   GROQ_KEY?: string
 }
 
@@ -20,6 +20,28 @@ interface Completion {
   choices?: { message: { content: string } }[]
   response?: unknown
   usage?: { prompt_tokens: number; completion_tokens: number }
+}
+
+// The private MCP client waits 6.5s including its handshake. A slow
+// primary should leave time for the backup, just like a failed primary.
+const primaryMs = 2800
+const backupMs = 2500
+async function gemma(env: ModelEnv, request: unknown, canRetry: boolean) {
+  if (!canRetry) return env.AI.run(GEMMA, request)
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error('Primary timeout'))
+    }, primaryMs)
+  })
+  try {
+    // Some transports can still return late after a cancellation.
+    return await Promise.race([env.AI.run(GEMMA, request, { signal: controller.signal }), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 async function run(
@@ -48,16 +70,20 @@ async function run(
   }
   let data: Completion
   if (provider === 'gemma') {
-    data = (await env.AI.run(GEMMA, {
-      ...request,
-      chat_template_kwargs: { enable_thinking: false },
-    })) as Completion
+    data = (await gemma(
+      env,
+      {
+        ...request,
+        chat_template_kwargs: { enable_thinking: false },
+      },
+      input.provider === 'auto' && Boolean(env.GROQ_KEY),
+    )) as Completion
   } else {
     if (!env.GROQ_KEY) throw new Error('missing provider')
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       redirect: 'manual',
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(input.provider === 'auto' ? backupMs : 4500),
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.GROQ_KEY },
       body: JSON.stringify({ ...request, model, reasoning_effort: 'none' }),
     })

@@ -28,7 +28,25 @@ async function trial(page: Page, reason = 'Unreachable', language = 'English') {
     .getByRole('group', { name: 'Chat language' })
     .getByRole('button', { name: language, exact: true })
     .click()
-  await btn(page, 'Open customer chat').click()
+  const open = async () => {
+    const result = page.waitForResponse(
+      (r) => r.url().endsWith('/api/desk/try') && r.request().method() === 'POST',
+    )
+    await btn(page, 'Open customer chat').click()
+    return result
+  }
+  let response = await open()
+  // A quick rehearsal can exhaust the ten demo openings per rolling minute.
+  // Observe the same countdown and retained choice that a visitor would see.
+  if (response.status() === 429) {
+    const wait = Number(response.headers()['retry-after'])
+    expect(wait).toBeGreaterThan(0)
+    await expect(page.locator('.trial-dialog .retry-note')).toContainText('demo limit')
+    await expect(btn(page, reason)).toHaveAttribute('aria-pressed', 'true')
+    await expect(btn(page, 'Open customer chat')).toBeEnabled({ timeout: wait * 1000 + 4000 })
+    response = await open()
+  }
+  expect(response.status()).toBe(200)
   await expect(page.locator('.customer-body')).toBeVisible()
 }
 async function send(page: Page, value: string) {
@@ -924,7 +942,8 @@ test.describe('Synthetic sandbox writes', () => {
   test('free text keeps a time preference and reviews a short day before booking', async ({
     page,
   }) => {
-    await trial(page)
+    // This opening offers payment or a new time. The customer's own words choose the task.
+    await trial(page, 'Cash unavailable')
     const last = page.locator('.customer-log .bubble p').last()
     const chosen = availableDates(Date.now()).at(-1)!
     const day = Number(chosen.slice(-2))
