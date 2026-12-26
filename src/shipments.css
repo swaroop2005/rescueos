@@ -212,9 +212,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.shipment-list .person {
-  gap: 12px;
-}
 .shipment-list .tag {
   background: none;
   padding-inline: 0;
@@ -280,9 +277,6 @@
   .more-toolbar {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .shipment-list .avatar {
-    display: none;
   }
   .shipment-list .data-table :is(th, td) {
     padding-inline: 7px;

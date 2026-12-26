@@ -73,10 +73,3 @@ export const humanize = (s: string) =>
     .toLowerCase()
     .replaceAll('_', ' ')
     .replace(/^./, (l) => l.toUpperCase())
-export const initials = (name: string) =>
-  name
-    .split(' ')
-    .map((v) => v.charAt(0))
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()

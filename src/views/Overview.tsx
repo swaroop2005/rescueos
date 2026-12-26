@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, CalendarDays, ChevronRight, MessageCirclePlus, Store } from 'lucide-react'
-import { Button, Avatar, Picker, Help, Empty, Failed, Loading } from '../components/ui'
+import { Button, Picker, Help, Empty, Failed, Loading } from '../components/ui'
 import { useList, useMetrics, go, openCase, query, useLocation } from '../api'
 import { ago, count, duration, languages, percentage, stamp } from '../format'
 import type { PageProps } from '../Desk'
@@ -194,7 +194,6 @@ function Attention({ stats, filters }: DataProps) {
                       openCase(item)
                     }}
                   >
-                    <Avatar name={item.name} />
                     <span>
                       {item.name}
                       <small>{languages[item.lang]}</small>
@@ -245,7 +244,11 @@ export function Overview({ profile, start }: PageProps) {
         <div>
           <h1>Delivery overview</h1>
           <p className="score-intro">
-            <span>Dellivery sandbox</span>
+            <span>
+              {import.meta.env.DEV && import.meta.env.VITE_SIMULATION === 'true'
+                ? 'Local rehearsal'
+                : 'Dellivery sandbox'}
+            </span>
             <button disabled={!data} onClick={() => show(true)}>
               Pilot scorecard <ChevronRight size={14} />
             </button>

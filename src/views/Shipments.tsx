@@ -14,18 +14,7 @@ import { go, openCase, query, useDetail, useList, useLocation } from '../api'
 import { ago, languages, money, stamp } from '../format'
 import { reasons } from '../../shared/domain'
 import type { CaseListItem } from '../../shared/console'
-import {
-  Button,
-  Tag,
-  Title,
-  Picker,
-  Modal,
-  Avatar,
-  Pager,
-  Loading,
-  Empty,
-  Failed,
-} from '../components/ui'
+import { Button, Tag, Title, Picker, Modal, Pager, Loading, Empty, Failed } from '../components/ui'
 import { CaseDetails } from '../components/Case'
 
 import { SavedViews } from '../components/SavedViews'
@@ -62,21 +51,18 @@ export default function Shipments({ profile, start }: PageProps) {
         accessorKey: 'awb',
         cell: ({ row: { original: r } }) => (
           <div className="person">
-            <Avatar name={r.name} />
-            <div>
-              <button
-                className="strong mono"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  select(r.id)
-                }}
-              >
-                {r.awb}
-              </button>
-              <small>
-                {r.name} · {r.city}
-              </small>
-            </div>
+            <button
+              className="strong mono"
+              onClick={(e) => {
+                e.stopPropagation()
+                select(r.id)
+              }}
+            >
+              {r.awb}
+            </button>
+            <small>
+              {r.name} · {r.city}
+            </small>
           </div>
         ),
       },

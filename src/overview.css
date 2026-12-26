@@ -185,7 +185,8 @@
   border-bottom: 1px solid var(--line);
 }
 .handoffs .person {
-  gap: 12px;
+  font-size: 14px;
+  line-height: 1.44;
   white-space: nowrap;
 }
 .handoffs small {
@@ -202,32 +203,37 @@
   white-space: nowrap;
 }
 .handoffs td:nth-child(2) {
-  width: 27%;
+  width: 29%;
 }
 .handoffs td:nth-child(3) {
-  width: 24%;
-}
-.handoffs td:first-child {
   width: 27%;
 }
-.handoffs:has(.response) td:first-child {
-  width: 23%;
-}
-.handoffs:has(.response) td:nth-child(2) {
-  width: 24%;
-}
-.handoffs:has(.response) td:nth-child(3) {
+.handoffs td:first-child {
   width: 21%;
 }
-.handoffs .person:hover > span:last-child {
+.handoffs:has(.response) td:first-child {
+  width: 19%;
+}
+.handoffs:has(.response) td:nth-child(2) {
+  width: 26%;
+}
+.handoffs:has(.response) td:nth-child(3) {
+  width: 23%;
+}
+.handoffs tr:is(:hover, :focus-within) .person > span {
   color: var(--accent);
+}
+@media (hover: hover) {
+  .handoffs.data-table tbody tr:not(:hover, :focus-within) td:last-child > svg {
+    opacity: 0;
+  }
 }
 .handoffs .person:focus-visible {
   border-radius: 4px;
 }
 @container (max-width:675px) {
   .handoffs .person {
-    gap: 8px;
+    font-size: 13.5px;
   }
   .handoffs.data-table :is(td, th) {
     padding-right: 8px;
@@ -243,20 +249,9 @@
   .handoffs th:nth-last-child(2) {
     white-space: normal;
   }
-  .handoffs .avatar {
-    width: 31px;
-    height: 31px;
-    font-size: 11px;
-  }
-  .handoffs:has(.response) .avatar {
-    display: none;
-  }
 }
 @container (max-width:565px) {
   .handoffs.data-table :is(td, th):last-child {
-    display: none;
-  }
-  .handoffs .avatar {
     display: none;
   }
   .handoffs.data-table td:first-child {
@@ -284,7 +279,7 @@
     border-bottom: 1px solid var(--line);
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 3px 9px;
-    padding: 14px 0 14px 47px;
+    padding: 14px 0;
   }
   .handoffs.data-table tbody tr td:nth-child(n) {
     display: block;
@@ -325,15 +320,6 @@
     white-space: normal;
     max-width: 100%;
   }
-  .handoffs.data-table .avatar {
-    display: grid;
-    position: absolute;
-    left: 0;
-    top: 15px;
-    height: 35px;
-    width: 35px;
-    font-size: 12px;
-  }
   .handoffs small {
     display: inline;
     font-size: 12px;
@@ -370,13 +356,6 @@
   .section-title .link-btn {
     font-size: 12px;
     gap: 4px;
-  }
-  .handoffs.data-table tbody tr {
-    padding-left: 42px;
-  }
-  .handoffs.data-table .avatar {
-    height: 31px;
-    width: 31px;
   }
 }
 

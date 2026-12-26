@@ -591,8 +591,7 @@ textarea::placeholder {
   color: #777773;
   font-weight: 420;
 }
-.result-line,
-.person {
+.result-line {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -612,6 +611,7 @@ textarea::placeholder {
   display: block;
 }
 .result-line small {
+  margin-top: 3px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -687,7 +687,8 @@ textarea::placeholder {
   color: var(--muted);
 }
 .data-table .person {
-  font-weight: 565;
+  text-align: left;
+  font-weight: 585;
   color: var(--ink);
 }
 .data-table td:last-child > svg {
@@ -697,25 +698,6 @@ textarea::placeholder {
 .data-table tbody tr:hover td:last-child > svg {
   color: var(--ink);
   transform: translateX(2px);
-}
-.avatar {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  height: 36px;
-  width: 36px;
-  font-size: 12px;
-  letter-spacing: -0.02em;
-  font-weight: 560;
-  border-radius: 50%;
-  background: #fff;
-  border: 1px solid #ddddd9;
-  color: var(--text);
-}
-.avatar-sm {
-  height: 30px;
-  width: 30px;
-  font-size: 11px;
 }
 .tag,
 .reason-label {

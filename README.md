@@ -37,7 +37,7 @@ The public workspace contains 2,000 synthetic reports and actual sandbox writes.
 
 Press **Ctrl/⌘ + K** to find a shipment. **Saved views** on Shipments remembers filter choices and sort order on this device. Search text and shipment IDs stay out of saved views. In **Agent lab**, pick a language and outcome together by selecting a cell in the coverage table. Select **Operator → Demo guide** for the short walkthrough.
 
-The status indicator separates **report sync** from **write verification**. If a write is delayed, open **Transport system → View unverified writes** or choose **Unverified writes** in the inbox. The receipt shows when another check is eligible. A blocked write requires human review. Keep the original operation ID and check the courier timeline before trying to change the shipment again.
+Open **Operator → Transport status** to compare the last report read with the last verified shipment change. Delayed reads and pending or blocked updates also appear in the header. If a write is delayed, select **View unverified writes** or choose **Unverified writes** in the inbox. The receipt shows when another check is eligible. A blocked write requires human review. Keep the original operation ID and check the courier timeline before trying to change the shipment again.
 
 A **recovery** is a unique contacted shipment whose conversation ends with a verified reattempt, address fix or prepaid request. Returns, opt-outs, handoffs, unverified requests and manual closures do not qualify. A payment link can still be unpaid. The sandbox lacks completed delivery scans and a full COD denominator. The product cannot measure actual delivery lift or causal freight savings from these reports.
 

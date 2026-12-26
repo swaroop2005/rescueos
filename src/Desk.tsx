@@ -10,6 +10,8 @@ import {
   ExternalLink,
   FlaskConical,
   Headphones,
+  History,
+  TriangleAlert,
   Inbox as InboxIcon,
   KeyRound,
   LayoutDashboard,
@@ -27,7 +29,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { cn, Avatar, Button, Empty, Failed, Loading, Modal, Tip } from './components/ui'
+import { cn, Button, Empty, Failed, Loading, Modal, Tip } from './components/ui'
 import { DropdownMenu } from 'radix-ui'
 import {
   cache,
@@ -41,7 +43,7 @@ import {
   useProfile,
   type LinkReply,
 } from './api'
-import { ago, count, stamp, nativeNames } from './format'
+import { ago, count, stamp, time, nativeNames } from './format'
 import { reasons, type Reason } from '../shared/domain'
 import { langs, type Lang } from '../shared/language'
 import type { Profile } from '../shared/console'
@@ -165,18 +167,19 @@ export default function Desk() {
     if (!small && pane === 'nav') show(null)
   }, [small, pane])
   const pageProps = { profile: p!, start: () => show('try'), preview }
-  const syncStatus =
-    import.meta.env.DEV && import.meta.env.VITE_SIMULATION
-      ? 'Simulated TMS'
-      : !fresh
-        ? last
-          ? 'Sync delayed'
-          : 'Connecting'
-        : blocked
-          ? 'Review writes'
-          : pending
-            ? 'Verifying updates'
-            : 'Reports synced'
+  const rehearsal = import.meta.env.DEV && import.meta.env.VITE_SIMULATION === 'true'
+  const warning = blocked
+    ? 'Review ' + count(blocked) + (blocked === 1 ? ' update' : ' updates')
+    : pending
+      ? count(pending) + (pending === 1 ? ' pending update' : ' pending updates')
+      : p && !fresh
+        ? 'Reports delayed'
+        : null
+  const reportTime = rehearsal
+    ? 'Simulated TMS'
+    : last
+      ? 'Last check ' + (fresh ? time(last) : stamp(last)) + ' IST'
+      : 'No report check yet'
   const role = p?.admin ? 'Owner' : 'Operator'
   return (
     <div className="desk">
@@ -198,18 +201,19 @@ export default function Desk() {
           {mark}
           {!small && nav}
           <div className="top-actions">
-            <Tip text={syncStatus + ' · View transport details'}>
-              <button
-                className={cn('live-dot', (!fresh || writeAlert) && 'stale')}
-                onClick={() => show('sync')}
-                aria-haspopup="dialog"
-                aria-label={syncStatus}
-              >
-                <i />
-                <span>{syncStatus}</span>
-              </button>
-            </Tip>
-            <span className="bar-sep" />
+            {warning && (
+              <Tip text={warning + ' · View transport details'}>
+                <button
+                  className={cn('transport-alert', pending > 0 && !blocked && fresh && 'checking')}
+                  onClick={() => show('sync')}
+                  aria-haspopup="dialog"
+                  aria-label={warning}
+                >
+                  {blocked || !fresh ? <TriangleAlert size={16} /> : <History size={16} />}
+                  <span>{warning}</span>
+                </button>
+              </Tip>
+            )}
             <button
               className="global-search"
               aria-label="Search shipments"
@@ -217,7 +221,7 @@ export default function Desk() {
               onClick={() => show('search')}
             >
               <Search size={16} />
-              <span>Search</span>
+              <span>Search shipments</span>
               <kbd
                 aria-hidden="true"
                 data-shortcut={navigator.platform.startsWith('Mac') ? '⌘ K' : 'Ctrl K'}
@@ -255,7 +259,9 @@ export default function Desk() {
                       e.preventDefault()
                   }}
                 >
-                  <DropdownMenu.Label>Dellivery sandbox</DropdownMenu.Label>
+                  <DropdownMenu.Label>
+                    {rehearsal ? 'Local rehearsal' : 'Dellivery sandbox'}
+                  </DropdownMenu.Label>
                   {small && (
                     <DropdownMenu.Item
                       className="drop-item"
@@ -270,8 +276,15 @@ export default function Desk() {
                   <DropdownMenu.Item className="drop-item" onSelect={() => openFromMenu('guide')}>
                     <CircleHelp /> Demo guide
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item className="drop-item" onSelect={() => openFromMenu('sync')}>
-                    <RefreshCw /> {syncStatus}
+                  <DropdownMenu.Item
+                    className="drop-item transport-item"
+                    onSelect={() => openFromMenu('sync')}
+                    aria-haspopup="dialog"
+                  >
+                    <History />
+                    <span>
+                      Transport status<small>{reportTime}</small>
+                    </span>
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
@@ -327,8 +340,8 @@ export default function Desk() {
           Demo guide
         </Button>
         <Button variant="ghost" onClick={() => show('sync')}>
-          <RefreshCw />
-          {syncStatus}
+          <History />
+          Transport status
         </Button>
       </Modal>
       {pane === 'search' && <SearchModal onClose={close} />}
@@ -355,7 +368,6 @@ export default function Desk() {
               className="result-line"
               onClick={() => navigate('/inbox/' + item.id)}
             >
-              <Avatar name={item.name} />
               <span>
                 <b>
                   {item.name} · {item.brand}
@@ -383,7 +395,7 @@ export default function Desk() {
       <Modal
         open={pane === 'sync'}
         title="Transport system"
-        subtitle="Dellivery TMS · sandbox"
+        subtitle={rehearsal ? 'Local rehearsal · Simulated TMS' : 'Dellivery TMS · sandbox'}
         onClose={close}
       >
         <div className="modal-content">
@@ -601,7 +613,6 @@ function SearchModal({ onClose }: { onClose: () => void }) {
               }}
               onClick={() => choose(item)}
             >
-              <Avatar name={item.name} />
               <span>
                 <b>
                   {item.awb} · {item.brand}

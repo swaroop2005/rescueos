@@ -245,6 +245,51 @@ test('demo shows a server-directed cooldown without retrying or losing selection
   expect(requests).toBe(1)
 })
 
+test('routine report times live in the operator menu and delays remain visible on a phone', async ({
+  page,
+}) => {
+  // Force both states without relying on the upstream service's availability.
+  let delay = false
+  await page.route('**/api/desk/profile', async (route) => {
+    const response = await route.fetch({ headers: { 'Accept-Encoding': 'identity' } })
+    const profile = await response.json()
+    await route.fulfill({
+      response,
+      json: {
+        ...profile,
+        lastSync: new Date(Date.now() - (delay ? 360000 : 0)).toISOString(),
+        pendingWrites: 0,
+        blockedWrites: 0,
+      },
+    })
+  })
+  await page.goto('/')
+  await expect(page.locator('.stat')).toHaveCount(4)
+  await expect(page.locator('.topbar')).not.toContainText('Reports synced')
+  await expect(page.locator('.transport-alert')).toHaveCount(0)
+  const operator = btn(page, 'Operator menu')
+  await operator.click()
+  const entry = page.getByRole('menuitem', { name: /Transport status/ })
+  await expect(entry).toContainText(/Last check .+IST|Simulated TMS/)
+  await accessibility(page)
+  await entry.click()
+  const system = page.getByRole('dialog', { name: 'Transport system' })
+  await expect(system).toContainText('Last report sync')
+  await expect(system).toContainText('Last verified change')
+  await page.keyboard.press('Escape')
+  await expect(operator).toBeFocused()
+  await page.setViewportSize({ width: 320, height: 755 })
+  delay = true
+  await page.reload()
+  await btn(page, 'Reports delayed').click()
+  await expect(system).toContainText('Last scheduler check')
+  await btn(page, 'Close').click()
+  await operator.click()
+  await expect(entry).toBeInViewport()
+  await expect(page.getByRole('menuitem', { name: /Agent requests/ })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('shows a verified read separately from delayed writes and opens the review queue', async ({
   page,
 }) => {
@@ -260,8 +305,8 @@ test('shows a verified read separately from delayed writes and opens the review 
   })
   await page.goto('/')
   await expect(page.locator('.stat')).toHaveCount(4)
-  const status = page.locator('.live-dot')
-  await expect(status).toHaveClass(/stale/)
+  const status = btn(page, 'Review 1 update')
+  await expect(status).toBeVisible()
   await status.click()
   const dialog = page.getByRole('dialog', { name: 'Transport system' })
   await expect(dialog).toContainText('Last report sync')

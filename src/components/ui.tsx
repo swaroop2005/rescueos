@@ -23,7 +23,7 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { useMedia } from '../useMedia'
-import { initials, phaseNames, languages } from '../format'
+import { phaseNames, languages } from '../format'
 import type { CaseListItem } from '../../shared/console'
 import { reasons } from '../../shared/domain'
 
@@ -284,13 +284,6 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
       <LoaderCircle className="spin" size={19} />
       {label}
     </div>
-  )
-}
-export function Avatar({ name, small = false }: { name: string; small?: boolean }) {
-  return (
-    <span aria-hidden className={cn('avatar', small && 'avatar-sm')}>
-      {initials(name)}
-    </span>
   )
 }
 export const byPhase = {

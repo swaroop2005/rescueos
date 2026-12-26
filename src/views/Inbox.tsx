@@ -35,7 +35,6 @@ import {
   type LinkReply,
 } from '../api'
 import {
-  Avatar,
   Button,
   cn,
   Empty,
@@ -203,7 +202,6 @@ function Thread({
             <ArrowLeft />
           </Button>
         )}
-        <Avatar name={x.name} />
         <div className="conversation-id">
           <h2>{x.name}</h2>
           <div className="mono">
@@ -533,7 +531,6 @@ export default function Inbox({ preview, start }: PageProps) {
                 aria-current={row.id === id ? 'true' : undefined}
                 onClick={() => select(row.id)}
               >
-                <Avatar name={row.name} />
                 <div>
                   <strong>{row.name}</strong>
                   <time dateTime={row.touched} title={stamp(row.touched) + ' IST'}>

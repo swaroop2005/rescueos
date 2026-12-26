@@ -20,7 +20,7 @@ import {
   humanize,
   duration,
 } from '../format'
-import { cn, Avatar, Tip, Tag } from './ui'
+import { cn, Tip, Tag } from './ui'
 import type { Conversation, Message, Receipt } from '../../shared/console'
 import { reasons } from '../../shared/domain'
 
@@ -246,7 +246,6 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
     <>
       {drawer && (
         <div className="drawer-ident">
-          <Avatar name={x.name} />
           <div>
             <strong>{x.name}</strong>
             <p>
