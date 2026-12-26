@@ -26,7 +26,7 @@ RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A 
 | Area | Implemented | How to check |
 |---|---|---|
 | Discovery and intake | [Pilot scope](docs/discovery.md), paginated polling, shared rate limit, backoff | Open **Operator → Transport status**. Read time and write verification are separate. |
-| Chat | English, Hindi, Hinglish and Tamil, reason-specific openings, time corrections, address and landmark changes, prepaid, refusal, abuse and STOP | Try the correction below. Start a new chat for STOP. The scheduler sends one reminder on silence. |
+| Chat | AI-written questions and acknowledgements in English, Hindi, Hinglish and Tamil, reason-specific openings, time corrections, address and landmark changes, prepaid, refusal, abuse and STOP | Try the correction below. Start a new chat for STOP. The scheduler sends one reminder on silence. |
 | Write-back | Reattempt, address, prepaid link, return and opt-out with read-back and a stable idempotency key | Open **View evidence** and the shipment **Timeline**. A pending write earns no recovery credit. |
 | Operator tools | Live queues, filters, private guest cases, takeover, handback, scorecard and time to resolution | Try two tabs and check that automation pauses while the operator owns the case. |
 | Safety and configuration | Restricted model inputs, protected session data, financial guardrails, per-brand tone, languages, actions and timers | Try a refund request. Preview another language under **Brand settings**. |
@@ -102,12 +102,17 @@ flowchart LR
   J[Judge HTTP client] <--> W
   K[Minute scheduler] --> W
   W <-->|Hyperdrive| P[(Supabase PostgreSQL)]
-  W -->|Masked vocabulary| M[Private MCP Worker]
+  W -->|Filtered words to interpret| M[Private MCP Worker]
+  W -->|Four codes to write a reply| M
   M --> G[Gemma on Workers AI]
   M -->|Fallback| Q[Qwen on Groq]
 ```
 
-On eligible turns, the model **interprets first**. It uses a restricted vocabulary and a summary of the last question to identify what the customer is asking, interpret a reference or suggest a delivery window. The [planner](server/agent/planner.ts) checks the evidence. The [coordinator](server/agent/engine.ts) owns consent, validation, scheduling and writes. STOP, private fields and direct approvals stay local. Models have no TMS or database tools. Corrections replace the current proposal. PostgreSQL stores the approved instruction and a stable operation key before dispatch. When a response is lost, the worker reads back the shipment and timeline before deciding whether to retry.
+RescueOS uses two private MCP tools. [Interpretation](server/agent/interpretation.ts) gives Gemma or Qwen filtered words and a summary of the last question. [The planner](server/agent/planner.ts) checks the evidence and the [coordinator](server/agent/engine.ts) decides what is allowed. A second call can [write the next question or acknowledgement](mcp/writing.ts) from four codes alone. The [reply checks](shared/reply-guard.ts) validate language, topic and placeholders. The app inserts the verified facts locally. The writer sees no shipment details, customer text or earlier model output.
+
+**Try the AI in chat.** Ask “Sorry, which order is this?” or “I’ve been waiting all day and nobody called me”. Try “29 afternoon?” if the 29th is available. On the desk, open **Timeline**. Look for **AI wrote reply**, **AI wording reused**, **Reply safety fallback** or **Reply fallback**. These describe the conversational part of a message. The code supplies the exact dates, identity, payment warnings, confirmation instructions and courier receipts.
+
+STOP, private fields and approvals stay local. Models have no transport or database tools. Corrections replace the current proposal. PostgreSQL stores the approved instruction and a stable operation key before dispatch. If the courier’s reply gets lost, the Worker reads the shipment and timeline before deciding whether to retry.
 
 ## AI usage log
 
@@ -115,7 +120,7 @@ On eligible turns, the model **interprets first**. It uses a restricted vocabula
 |---|---|---|
 | Discovery and planning | OpenAI Codex helped analyse the supplied brief, event distributions and multilingual examples, compare references and plan the architecture. | The [discovery note](docs/discovery.md) separates observed pilot data from proposed rollout targets. |
 | Implementation | Codex generated and revised TypeScript, SQL, the UI, the MCP integration, deployment scripts, tests and documentation. It also ran builds, deployments and browser checks. | The [verification record](docs/verification.md) covers fresh installs, database constraints, simulated failures and live sandbox runs. |
-| Runtime | Gemma on Cloudflare Workers AI interprets eligible turns through MCP. Qwen on Groq backs it up. A [paired test](evaluation/dialogue.ts) compares the same messages with and without inference. Code controls consent, slots, address validation, opt-outs and writes. | [Provider comparisons](docs/verification.md#comparing-the-providers) and [regression tests](tests) cover ambiguous language and provider failure. |
+| Runtime | Gemma on Cloudflare Workers AI interprets eligible turns and writes checked customer replies through MCP. Qwen on Groq backs it up. A [paired test](evaluation/dialogue.ts) compares the same messages with and without inference. Code controls consent, slots, address validation, opt-outs and writes. | [Provider comparisons](docs/verification.md#comparing-the-providers) and [regression tests](tests) cover ambiguous language and provider failure. |
 | Debugging | Codex reproduced dropped replies, slow requests and the old sandbox's HTTP 500 responses, then helped migrate to the host listed in the updated brief. | A separate tenant, read-back of shipment state and an event count distinguish a verified write from a chat acknowledgement. |
 
 The supplied scenarios informed development. They are an in-sample benchmark. No hidden customer conversations were available.

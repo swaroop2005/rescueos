@@ -40,7 +40,7 @@ export type Claim = NonNullable<Awaited<ReturnType<typeof claim>>>
 
 // List-price estimate in INR, not a bill. Token rates and FX assumption are
 // documented in the evaluation report. Both inference accounts are on free plans.
-export function cost(a: Analysis) {
+export function cost(a: Pick<Analysis, 'provider' | 'input' | 'output'>) {
   const [input, output] = a.provider === 'gemma' ? [0.1, 0.3] : [0.8, 4]
   return ((a.input * input! + a.output * output!) * 85) / 1_000_000
 }
@@ -55,6 +55,26 @@ export async function finish(ctx: Connection, row: Loaded, lock: Claim, d: Decis
   const stop = d.execute?.kind === 'opt-out'
   const terminal = ['resolved', 'closed', 'opted_out'].includes(d.phase)
   const usage = d.ai
+  const writing = d.writing
+  const written = writing?.usage
+  const writingEvent = writing
+    ? {
+        generated: 'AI wrote reply',
+        reused: 'AI wording reused',
+        rejected: 'Reply safety fallback',
+        unavailable: 'Reply fallback',
+      }[writing.result]
+    : ''
+  const writingDetail = writing
+    ? [
+        writing.provider === 'gemma'
+          ? 'Gemma'
+          : writing.provider === 'qwen'
+            ? 'Qwen'
+            : 'Writer unavailable',
+        writing.task.replaceAll('_', ' '),
+      ].join(' · ')
+    : ''
   const assessed = usage
     ? (usage.provider === 'gemma' ? 'Gemma' : 'Qwen') +
       ' · ' +
@@ -110,6 +130,7 @@ export async function finish(ctx: Connection, row: Loaded, lock: Claim, d: Decis
  ), history as (
    insert into rescue.timeline_events(tenant,conversation,actor,label,detail)
    select tenant,id,'RescueOS',${d.interpretation ?? ''},${assessed} from target where ${Boolean(d.interpretation)}
+   union all select tenant,id,'RescueOS',${writingEvent},${writingDetail} from target where ${Boolean(writing)}
    union all select tenant,id,'Customer','Delivery window corrected',${correction} from target where ${Boolean(correction)}
    union all select tenant,id,${d.execute ? 'Customer' : 'Agent'},${d.event},${d.execute?.kind ?? d.state.proposal?.kind ?? ''} from target
    union all select tenant,id,'RescueOS','Contact suppressed','' from cancel_others
@@ -117,6 +138,7 @@ export async function finish(ctx: Connection, row: Loaded, lock: Claim, d: Decis
  ), usage as (
    insert into rescue.ai_usage(tenant,conversation,model,input_tokens,output_tokens,latency_ms,estimated_inr)
    select tenant,id,${usage?.model ?? ''},${usage?.input ?? 0}::int,${usage?.output ?? 0}::int,${usage?.ms ?? 0}::int,${usage ? cost(usage) : 0}::numeric from target where ${Boolean(usage)}
+   union all select tenant,id,${written?.model ?? ''},${written?.input ?? 0}::int,${written?.output ?? 0}::int,${written?.ms ?? 0}::int,${written ? cost(written) : 0}::numeric from target where ${Boolean(written)}
  )
  select id from target`)
   return result ? { op } : null

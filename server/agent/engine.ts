@@ -3,11 +3,13 @@ import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/do
 import type { Analysis, AnalysisInput, Lang, Move, Slot } from '../../shared/interpret'
 import { mismatch, reconciliationMessage } from './reconciliation'
 import { acceptsProposal, isAffirmative } from './consent'
-import { answer, orderIdentity } from './answers'
+import { planAnswerWording, orderIdentity } from './answers'
+import { phrase, wordDecision, type Planned, type Writing, type Wording } from './writer'
+import type { WriteReply, ReplyInput } from '../../shared/reply'
 import { listen, replyLanguage } from './interpretation'
 import { checkReading } from './planner'
 import { disputesReport } from './report'
-import { attitudeOf, leadIn, questionFor, requestText } from './dialogue'
+import { attitudeOf, leadIn, nextQuestion, fieldTask, questionFor, requestText } from './dialogue'
 import { allowedDate, availableDates, dateIssue, normalize } from './time'
 import {
   opening,
@@ -51,7 +53,7 @@ export type State = {
   lang: Lang
   focus?: Goal
   about?: Move
-  offered?: { kind: 'day'; days: string[] } | { kind: 'slot' }
+  offered?: { kind: 'day'; days: string[]; hint?: 'number' | 'help' } | { kind: 'slot' }
   date?: string
   slot?: Slot
   address?: AddressDraft
@@ -68,6 +70,7 @@ export interface Tools {
   now: number
   serviceable: (pin: string) => Promise<boolean>
   analyze?: (input: AnalysisInput) => Promise<Analysis>
+  write?: WriteReply
 }
 export type Decision = {
   state: State
@@ -77,12 +80,12 @@ export type Decision = {
   outcome?: string
   execute?: Action
   ai?: Analysis
+  writing?: Writing
   interpretation?:
     | 'Intent suggested'
     | 'Time suggested'
     | 'Choice interpreted'
     | 'Question interpreted'
-    | 'Follow-up phrased'
     | 'Tone adapted'
     | 'Independent check'
     | 'Different interpretation'
@@ -172,6 +175,11 @@ export async function decide(
   raw: string,
   tools: Tools,
 ): Promise<Decision> {
+  const planned = await planTurn(info, prior, raw, tools)
+  return wordDecision(planned, info.policy, tools.write)
+}
+
+async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools): Promise<Planned> {
   const t = normalize(raw)
   const now = tools.now
   const form = readAddressForm(raw)
@@ -187,14 +195,16 @@ export async function decide(
   delete s.offered
   delete s.about
   let prefix = ''
+  let fixed = ''
+  let cue: ReplyInput['cue'] = 'neutral'
   let ai: Analysis | undefined
   let interpretation: Decision['interpretation']
   const result = (
-    text: string,
+    content: string | Wording,
     event: string,
     phase: Phase = 'active',
     outcome?: string,
-  ): Decision => {
+  ): Planned => {
     if (
       [
         'Date needed',
@@ -205,9 +215,26 @@ export async function decide(
       ].includes(event)
     )
       s.offered = { kind: 'day', days: availableDates(now) }
-    if (event === 'Slot needed' || event === 'Time choices') s.offered = { kind: 'slot' }
+    if (
+      event === 'Slot needed' ||
+      event === 'Time choices' ||
+      (typeof content === 'object' && content.task === 'time')
+    )
+      s.offered = { kind: 'slot' }
     const welcome = phase === 'review' || (phase === 'active' && !outcome) ? prefix : ''
-    return { state: s, phase, text: welcome + text, event, outcome, ai, interpretation }
+    const text = typeof content === 'string' ? content : content.render()
+    const voice =
+      typeof content === 'string' ? undefined : { wording: content, intro: welcome, fixed, cue }
+    return {
+      state: s,
+      phase,
+      text: welcome + fixed + text,
+      event,
+      outcome,
+      ai,
+      interpretation,
+      voice,
+    }
   }
   const handoff = (event: string) => {
     delete s.proposal
@@ -228,13 +255,38 @@ export async function decide(
         : edited
           ? 'edit'
           : 'new'
-    return result(review(l, action, style), 'Awaiting confirmation', 'review')
+    const kind =
+      action.kind === 'reattempt'
+        ? 'visit'
+        : action.kind === 'address'
+          ? 'check_address'
+          : action.kind === 'payment-mode'
+            ? 'check_payment'
+            : 'check_return'
+    const context = style === 'edit' ? 'revised' : style === 'suggestion' ? 'tentative' : undefined
+    return result(
+      phrase(kind, (written) => review(l, action, style, written), context),
+      'Awaiting confirmation',
+      'review',
+    )
   }
   const retry = () => {
     delete s.proposal
     if (++s.uncertain >= 3) return handoff('Needs clarification')
-    return result(questionFor(info, s, s.uncertain > 1), 'Clarification requested')
+    const task = nextQuestion(info, s)
+    const question = (written?: string) => questionFor(info, s, s.uncertain > 1, written)
+    return result(
+      task
+        ? phrase(
+            task,
+            question,
+            cue === 'neutral' ? (s.uncertain > 1 ? 'repeat' : 'clarify') : undefined,
+          )
+        : question(),
+      'Clarification requested',
+    )
   }
+  const disputed = disputesReport(t)
   const respond = (move: Exclude<Move, 'request'>) => {
     delete s.proposal
     s.uncertain = 0
@@ -261,13 +313,7 @@ export async function decide(
             : move === 'greeting' || move === 'thanks'
               ? 'Customer acknowledged'
               : 'Question answered'
-    const generated =
-      ai?.observation.move === move && !ai.observation.ambiguous
-        ? ai.observation.question
-        : undefined
-    const reply = answer(move, info, s, now, generated)
-    if (generated && reply.endsWith(generated)) interpretation = 'Follow-up phrased'
-    return result(reply, event)
+    return result(planAnswerWording(move, info, s, now, disputed), event)
   }
   if (isOptOut(t)) return stopped(s)
   if (!info.policy.languages.includes(l)) {
@@ -411,7 +457,10 @@ export async function decide(
   const responseLanguage = replyLanguage(t, l, hint)
   if (info.policy.languages.includes(responseLanguage)) s.lang = l = responseLanguage
   const attitude = attitudeOf(t, hint)
-  prefix = leadIn(l, info.policy.tone, attitude, disputesReport(t))
+  const waiting =
+    /\b(?:been waiting|waited|waiting all|intezaar|intezar)\b|इंतज़ार|इंतजार|காத்திரு/u.test(t)
+  cue = waiting ? 'waiting' : disputed ? 'frustrated' : attitude
+  prefix = leadIn(l, info.policy.tone, waiting ? 'frustrated' : attitude, disputed)
   if (
     yes &&
     prior.about === 'status' &&
@@ -445,7 +494,21 @@ export async function decide(
     shouldReadAddress,
   } = checked
   interpretation = checked.interpretation
-  if (combined) prefix += orderIdentity(info, l) + '\n'
+  if (
+    disputed &&
+    !plan &&
+    !timeSignal &&
+    !implicitTime &&
+    !intent.disputed &&
+    !intent.refuse &&
+    !intent.prepaid &&
+    !shouldReadAddress &&
+    !prior.proposal &&
+    !checked.explicit &&
+    inferredTask !== 'operator'
+  )
+    return respond('attempt_info')
+  if (combined) fixed = orderIdentity(info, l) + '\n'
   else if (plan) {
     if (plan.source === 'model') interpretation = 'Question interpreted'
     else if (hint) interpretation = hint.ambiguous ? 'Model uncertain' : 'Different interpretation'
@@ -521,6 +584,8 @@ export async function decide(
       payload: { reason: 'Customer disputed the order and confirmed return' },
     })
     if (offer.phase !== 'review') return offer
+    // Preserve the explicit dispute notice and the option to keep the parcel.
+    delete offer.voice
     offer.event = 'Order disputed'
     offer.text =
       say(
@@ -626,10 +691,20 @@ export async function decide(
     const issue = s.date ? dateIssue(s.date, now) : time.invalid ? 'range' : undefined
     if (!s.date || issue) {
       delete s.date
-      return result(
-        askDay(l, now, issue, s.slot, prior.offered?.kind === 'day' && !issue),
+      // After another invalid date, preserve the time explicitly and offer
+      // a simpler way to answer. Don't keep asking the same question.
+      const last = prior.offered?.kind === 'day' ? prior.offered : undefined
+      const hint = last && issue ? (last.hint ? 'help' : 'number') : undefined
+      const ask = result(
+        phrase(
+          hint === 'help' ? 'options' : s.slot && !hint ? 'day_for_slot' : 'day',
+          (written) => askDay(l, now, issue, s.slot, Boolean(last && !issue), written, hint),
+          last ? 'repeat' : undefined,
+        ),
         issue ? 'Invalid date' : 'Date needed',
       )
+      if (hint && ask.state.offered?.kind === 'day') ask.state.offered.hint = hint
+      return ask
     }
     if (!s.slot) {
       const detail =
@@ -643,8 +718,18 @@ export async function decide(
             )
           : ''
       return result(
-        detail +
-          askSlot(l, s.date, prior.offered?.kind === 'slot' && !time.exact && !time.unsupported),
+        phrase(
+          'time',
+          (written) =>
+            detail +
+            askSlot(
+              l,
+              s.date,
+              prior.offered?.kind === 'slot' && !time.exact && !time.unsupported,
+              written,
+            ),
+          prior.offered?.kind === 'slot' ? 'repeat' : undefined,
+        ),
         'Slot needed',
       )
     }
@@ -684,7 +769,17 @@ export async function decide(
     }
   }
   s.field = missingAddress(s.address)
-  if (s.field) return result(askField(l, s.field, s.field === prior.field), 'Address detail needed')
+  if (s.field) {
+    const field = s.field
+    return result(
+      phrase(
+        fieldTask(field),
+        (written) => written ?? askField(l, field, field === prior.field),
+        field === prior.field ? 'repeat' : undefined,
+      ),
+      'Address detail needed',
+    )
+  }
   const { line1, city, landmark, pincode } = s.address as Address
   return propose({ kind: 'address', payload: { line1, city, landmark, pincode } })
 }

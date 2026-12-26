@@ -1014,6 +1014,7 @@ test.describe('Synthetic sandbox writes', () => {
     await sidebar.getByRole('button', { name: /Timeline/ }).click()
     await expect(sidebar).toContainText(/Gemma|Qwen/)
     await expect(sidebar).toContainText('Time suggested')
+    await expect(sidebar).toContainText(/AI wrote reply|AI wording reused/)
   })
   test('free text keeps a time preference and reviews a short day before booking', async ({
     page,
@@ -1033,7 +1034,8 @@ test.describe('Synthetic sandbox writes', () => {
     await send(page, 'Actually, after work would be better')
     // The local rehearsal has no provider. Live inference may suggest a
     // window for review. Either way the old afternoon must not carry over.
-    await expect(last).toContainText(/Which slot works best|evening \(IST\)/)
+    await expect(last).toContainText(/morning[\s\S]*afternoon[\s\S]*evening|evening \(IST\)/i)
+    await expect(last).not.toContainText('afternoon (IST)')
     await send(page, 'After lunch instead, please')
     await expect(last).toContainText(displayDate(chosen, 'en') + ' · afternoon (IST)')
     await expect(page.locator('.customer-end')).toHaveCount(0)

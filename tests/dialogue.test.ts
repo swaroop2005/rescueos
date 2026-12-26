@@ -17,8 +17,9 @@ const info: CaseInfo = {
 function conversation(
   reason: Reason = info.reason,
   lang: Lang = 'en',
-  prediction?: Partial<Observation>,
+  prediction?: Partial<Observation> & { question?: string },
 ) {
+  const { question, ...hint } = prediction ?? {}
   const item = { ...info, reason }
   let state: State = initial(item, lang)
   let now = monday
@@ -36,7 +37,7 @@ function conversation(
         day: null,
         slot: null,
         ambiguous: false,
-        ...prediction,
+        ...hint,
       },
     }
   })
@@ -54,6 +55,15 @@ function conversation(
       const d = await decide(item, state, text, {
         now,
         analyze,
+        write: question
+          ? async () => ({
+              provider: 'gemma',
+              draft: { text: question },
+              input: 1,
+              output: 1,
+              ms: 2,
+            })
+          : undefined,
         serviceable: async (p) => p !== '999999',
       })
       state = d.state
@@ -407,7 +417,8 @@ describe('model first, courier checks last', () => {
     expect(c.analyze.mock.calls[0]![0].words).toBe('sorry which order is this')
     expect(a.text).toContain('••••0426')
     expect(a.text).toContain('When would you be available for delivery?')
-    expect(a.interpretation).toBe('Follow-up phrased')
+    expect(a.interpretation).toBe('Question interpreted')
+    expect(a.writing?.result).toBe('generated')
     expect(a.execute).toBeUndefined()
     await c.send('Which store did you mean?')
     expect(c.analyze.mock.calls.at(-1)![0].previous).toEqual({
@@ -449,6 +460,7 @@ describe('model first, courier checks last', () => {
     const c = conversation(info.reason, 'en', { move: 'order_info', question })
     const a = await c.send('Which purchase is this for?')
     expect(a.text).not.toContain(question)
+    expect(a.writing?.result).toBe('rejected')
     expect(a.text).toContain('••••0426')
     expect(a.state.proposal).toBeUndefined()
     expect(c.writes).toHaveLength(0)

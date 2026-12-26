@@ -1,12 +1,19 @@
 import { analysisResult, type AnalysisInput } from '../../shared/interpret'
 
+import { replyInput, writingResult, type ReplyInput } from '../../shared/reply'
+import { checkDraft } from '../../shared/reply-guard'
+
 export interface PrivateBinding {
   fetch(input: Request): Promise<Response>
 }
 
 // A small stateless Streamable HTTP client for our private service binding.
 // The Worker never forwards a public request, header or credential to this service.
-export async function analyze(binding: PrivateBinding, input: AnalysisInput) {
+async function call(
+  binding: PrivateBinding,
+  name: 'interpret_delivery' | 'write_reply',
+  input: AnalysisInput | ReplyInput,
+) {
   const signal = AbortSignal.timeout(6500)
   let version = '2025-06-18'
   const send = async (method: string, id?: number, params?: unknown) => {
@@ -32,7 +39,7 @@ export async function analyze(binding: PrivateBinding, input: AnalysisInput) {
       error?: object
       result?: { protocolVersion?: string; isError?: boolean; content?: { text: string }[] }
     }
-    if (json.result?.isError) throw new Error('Model: ' + json.result.content?.[0]?.text)
+    if (json.result?.isError) throw new Error('Model unavailable')
     if (json.error || json.id !== id) throw new Error('MCP failure')
     return json.result
   }
@@ -44,6 +51,14 @@ export async function analyze(binding: PrivateBinding, input: AnalysisInput) {
   if (!init?.protocolVersion) throw new Error('MCP handshake failed')
   version = init.protocolVersion
   await send('notifications/initialized')
-  const result = await send('tools/call', 2, { name: 'interpret_delivery', arguments: input })
-  return analysisResult.parse(JSON.parse(result?.content?.[0]?.text ?? 'null'))
+  const result = await send('tools/call', 2, { name, arguments: input })
+  return JSON.parse(result?.content?.[0]?.text ?? 'null') as unknown
+}
+export async function analyze(binding: PrivateBinding, input: AnalysisInput) {
+  return analysisResult.parse(await call(binding, 'interpret_delivery', input))
+}
+export async function compose(binding: PrivateBinding, raw: ReplyInput) {
+  const input = replyInput.parse(raw)
+  const result = writingResult.parse(await call(binding, 'write_reply', input))
+  return { ...result, draft: checkDraft(input, result.draft) }
 }

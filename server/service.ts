@@ -1,4 +1,5 @@
-import { analyze } from './agent/mcp'
+import { analyze, compose, type PrivateBinding } from './agent/mcp'
+import { reusableWriter } from './agent/writer'
 import { decide, stopped } from './agent/engine'
 import { normalize } from './agent/time'
 import { isOptOut, identify, command, privateInput } from './agent/understand'
@@ -10,6 +11,16 @@ import type { Connection } from './db/intake'
 import { client } from './tms/limit'
 import { sql } from './db/client'
 
+// Separate private bindings must never share cached prose or outage state.
+const writers = new WeakMap<PrivateBinding, ReturnType<typeof reusableWriter>>()
+function writerFor(binding: PrivateBinding) {
+  let reuse = writers.get(binding)
+  if (!reuse) {
+    reuse = reusableWriter()
+    writers.set(binding, reuse)
+  }
+  return reuse((input) => compose(binding, input))
+}
 const messages = (text = '') => ({ messages: text ? [{ text }] : [] })
 
 // Withdraw consent even during inference or a human takeover. Lock this contact's
@@ -95,6 +106,7 @@ export async function turn(
       now: Date.now(),
       serviceable: (pin) => tms.serviceable(pin),
       analyze: (input) => analyze(ctx.env.MCP, input),
+      write: writerFor(ctx.env.MCP),
     })
   }
   const committed = await finish(ctx, row, lock, d)

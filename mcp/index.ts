@@ -2,7 +2,8 @@ import { safeWords } from '../shared/vocabulary'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { analysisInput } from '../shared/interpret'
-import { interpret, type ModelEnv } from './models'
+import { replyInput } from '../shared/reply'
+import { interpret, compose, type ModelEnv } from './models'
 
 export default {
   async fetch(request: Request, env: ModelEnv) {
@@ -30,6 +31,22 @@ export default {
                 : e.name
               : 'Unknown'
           return { isError: true, content: [{ type: 'text', text: category }] }
+        }
+      },
+    )
+    server.registerTool(
+      'write_reply',
+      {
+        description:
+          'Write the next customer-facing sentence for a validated task. Enum values only.',
+        inputSchema: replyInput,
+      },
+      async (input) => {
+        try {
+          const result = await compose(env, input)
+          return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+        } catch {
+          return { isError: true, content: [{ type: 'text', text: 'Writing unavailable' }] }
         }
       },
     )

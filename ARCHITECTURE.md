@@ -15,6 +15,7 @@ flowchart TD
   W <-->|Reports, changes and shipment timeline| T[Transport sandbox]
   W <-->|Hyperdrive| P[(Supabase PostgreSQL)]
   W -->|Allowed terms and context| M[Private MCP Worker]
+  W -->|Validated task and style codes| M
   M -->|Primary| G[Gemma on Workers AI]
   M -->|Fallback| Q[Qwen on Groq]
 ```
@@ -24,7 +25,8 @@ The public Worker serves the React app and Hono API. [Intake](server/db/intake.t
 1. **Receive a failure.** The [scheduler](server/scheduler.ts) pages through reports and opens a conversation once per eligible failure. The evaluator can start from a single tracking number. Duplicate reports reuse the existing case.
 2. **Interpret the reply.** Local rules handle consent, STOP and sensitive fields. For eligible messages, [listen](server/agent/interpretation.ts) sends approved words and a summary of the last question over private MCP. The [planner](server/agent/planner.ts) checks the model’s interpretation against the customer’s explicit choices and the options they saw. The models have no database credentials or shipment tools.
 3. **Validate and confirm.** The [agent](server/agent/engine.ts) checks brand policy, serviceability and eligible dates in India time. A correction replaces the proposal. A late approval for an older version cannot approve the replacement. STOP suppresses contact immediately.
-4. **Apply and verify.** PostgreSQL commits an approved action before dispatch. The [TMS client](server/tms/client.ts) sends the action ID as the idempotency key. It checks the shipment fields and timeline after a lost response. A matching booking ends retries. Persistent uncertainty sends the original request to an operator.
+4. **Write the reply.** The [writer](server/agent/writer.ts) can ask the second MCP tool for a short sentence and an optional acknowledgement. Its [brief](shared/reply.ts) holds the task, language, tone and conversational cue. The [guard](shared/reply-guard.ts) checks each word, the topic and any required placeholder. The program inserts the current case's facts after validation. A timeout or unsafe draft leaves the complete local reply intact.
+5. **Apply and verify.** PostgreSQL commits an approved action before dispatch. The [TMS client](server/tms/client.ts) sends the action ID as the idempotency key. It checks the shipment fields and timeline after a lost response. A matching booking ends retries. Persistent uncertainty sends the original request to an operator.
 
 ## Data model
 
@@ -57,7 +59,7 @@ The [migrations](migrations) also define the scheduler lease, request windows an
 |---|---|
 | Poll the TMS | No public webhook registration is required. A report can wait for the next page, especially under the 30-request-per-minute limit. |
 | Use PostgreSQL for pending work | Consent and its operation commit together. A crashed worker can resume using the same operation ID. Polling and verification use additional database queries. |
-| Restrict model input and authority | The model can interpret an ambiguous reply without receiving a shipment record. Some phrases lose context and require clarification or a human. |
+| Restrict model input and authority | Separate calls interpret a turn and phrase the permitted response. Each has a small input and no shipment access. Some phrases lose context and require clarification or a human. |
 | Count verified actions | A delayed write can leave the case pending. The desk avoids claiming a saved appointment from a chat reply alone. A booking still does not prove final delivery. |
 | Separate rehearsal from judging | A local clone has 100 fictional shipments and a simulated TMS. The live URL uses hosted services and depends on their availability. |
 

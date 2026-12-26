@@ -120,8 +120,12 @@ export default function Lab() {
               <div className="inline-title">
                 <h2>Model calls</h2>
                 <Help>
-                  Includes unavailable calls. Duration and cost cover successful calls. The local
-                  rules can still handle requests during an outage.
+                  {'Includes interpretation and reply writing. Duration and cost cover completed calls. Reused wording adds no inference cost.' +
+                    (r.summary.reusedInputs
+                      ? ' This replay also reused ' +
+                        r.summary.reusedInputs +
+                        ' identical masked requests.'
+                      : '')}
                 </Help>
               </div>
               <strong>{(usage?.calls ?? 0) + (usage?.errors ?? 0)}</strong>
@@ -165,6 +169,12 @@ export default function Lab() {
                   ' est. per run'
                 : ''}
             </p>
+            {r.mode === 'hosted' && r.summary.writing && (
+              <p>
+                <b>AI wording</b> · {r.summary.writing.generated} fresh · {r.summary.writing.reused}{' '}
+                reused · {r.summary.writing.rejected + r.summary.writing.unavailable} fallback
+              </p>
+            )}
             <p>Imported {stamp(r.at)} IST</p>
           </div>
           <Coverage results={r.results} lang={lang} kind={kind} select={review} />

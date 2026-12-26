@@ -1,5 +1,6 @@
 import type { AnalysisInput, Attitude, Lang, Move, Observation, Slot } from '../../shared/interpret'
 import type { State } from './engine'
+import type { ReplyTask } from '../../shared/reply'
 import { availableDates, businessDate, dayMs } from './time'
 import { askField, askSlot, say, slotName, type CaseInfo } from './copy'
 
@@ -248,8 +249,8 @@ export function leadIn(
   return ''
 }
 
-export function questionFor(info: CaseInfo, s: State, repeat = false) {
-  const l = s.lang
+// Pick a permitted question before asking a writer to phrase it.
+export function nextQuestion(info: CaseInfo, s: State): ReplyTask | undefined {
   const goal =
     s.focus ??
     (info.reason === 'ADDRESS_ISSUE'
@@ -266,6 +267,21 @@ export function questionFor(info: CaseInfo, s: State, repeat = false) {
     (goal === 'prepaid' && (!allowed.includes('payment-mode') || !allowed.includes('reattempt'))) ||
     (goal === 'return' && (!allowed.includes('rto') || !allowed.includes('reattempt')))
   )
+    return
+  if (goal === 'address') return fieldTask(s.field ?? 'line1')
+  if (goal === 'prepaid') return 'payment_choice'
+  if (goal === 'return') return 'keep'
+  if (s.date) return s.slot ? 'change' : 'time'
+  return s.slot ? 'day_for_slot' : 'availability'
+}
+export function fieldTask(field: NonNullable<State['field']>): ReplyTask {
+  return field === 'line1' ? 'street' : field === 'pincode' ? 'postal' : field
+}
+
+export function questionFor(info: CaseInfo, s: State, repeat = false, written?: string) {
+  const l = s.lang
+  const task = nextQuestion(info, s)
+  if (!task)
     return say(
       l,
       'Would you like help from the delivery team?',
@@ -273,6 +289,11 @@ export function questionFor(info: CaseInfo, s: State, repeat = false) {
       'क्या आप डिलीवरी टीम से बात करना चाहेंगे?',
       'டெலிவரி குழுவுடன் பேச விரும்புகிறீர்களா?',
     )
+  if (written) {
+    if (task === 'time') return askSlot(l, s.date, repeat, written)
+    if (task === 'day_for_slot' && s.slot) return written.replace('[SLOT]', slotName(l, s.slot))
+    return written
+  }
   if (s.focus === 'address' || (!s.focus && info.reason === 'ADDRESS_ISSUE'))
     return askField(l, s.field ?? 'line1', repeat)
   if (s.focus === 'prepaid' || (!s.focus && info.reason === 'COD_NOT_READY'))

@@ -20,6 +20,7 @@ flowchart TD
   D[Rescue inbox] -->|Take over or release| P
   S <-->|Claim and commit| P
   S -->|Allowlisted words and context| M[Private MCP service]
+  S -->|Reply task and style codes| M
   M --> G[Gemma]
   M --> Q[Qwen fallback]
   S -->|Validate PIN| T[Sandbox TMS]
@@ -49,7 +50,12 @@ The location parser separates a shipping label from delivery instructions, so �
 
 ## What the models can do
 
-[The internal MCP client](../server/agent/mcp.ts) negotiates a Streamable HTTP connection over a private [Worker service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/). The [MCP server](../mcp/index.ts) exposes one tool, `interpret_delivery`, with no public route, database binding or TMS credential. [Gemma on Workers AI and Qwen on Groq](../mcp/models.ts) receive approved words, a language, the current task and, when available, a compact summary of the last question. The app does not forward the chat history. A date can travel as an offset from 0 to 3.
+[The internal MCP client](../server/agent/mcp.ts) negotiates a Streamable HTTP connection over a private [Worker service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/). The [MCP server](../mcp/index.ts) exposes two tools, with no public route, database binding or TMS credential. [Gemma on Workers AI and Qwen on Groq](../mcp/models.ts) can serve either tool.
+
+| Tool | Input from the app | Output the app can use |
+|---|---|---|
+| `interpret_delivery` | Approved vocabulary, language, task and optional summary of the previous question. A date can travel as an offset from 0 to 3. | A structured suggestion about intent, tone, timing or a reference to an earlier choice. |
+| `write_reply` | Four enumerated values only. The [schema](../shared/reply.ts) rejects extra fields. | A question or pause message with an optional acknowledgement, subject to [content checks](../shared/reply-guard.ts). |
 
 ```mermaid
 flowchart TD
@@ -61,9 +67,13 @@ flowchart TD
   I -->|Error or uncertainty| F[Local reading or clarification]
   F --> V
   L --> V
-  V -->|Question| A[Answer from the case]
-  V -->|New preference| R[Show a review]
-  R -->|Next message| C
+  V -->|Question or proposal| A[Prepare a complete local reply]
+  A -->|Eligible sentence| W[Write from four codes]
+  W -->|Validated wording| R[Insert facts locally]
+  W -->|Error or rejection| B[Use local reply]
+  A -->|Protected content| B
+  R --> C
+  B --> C
   V -->|Valid approval of current review| O[Save operation for dispatch]
 ```
 
@@ -72,11 +82,15 @@ flowchart TD
 1. “Sorry, which order is this?” passes the local privacy and safety checks. [listen](../server/agent/interpretation.ts) asks the model to identify the purpose of the message. A suggested `order_info` makes [answer](../server/agent/answers.ts) insert the brand and last four tracking characters from this case. The model never supplies those facts.
 2. The customer gives an eligible day. [previousQuestion](../server/agent/dialogue.ts) can now describe the missing slot and relative day. For “once my shift ends”, the model can propose evening with a quote from the approved words. This is a guess about availability. [checkReading](../server/agent/planner.ts) checks for a real clue, negation, conflicting times or days and explicit corrections. The customer sees the full suggested visit.
 3. “Is that already booked?” calls for a status answer. The earlier proposal loses its approval authority. A later “actually after lunch” keeps the date and proposes afternoon. Only an explicit confirmation of the current review can start a write. [The browser check](../tests/browser/desk.spec.ts) also tests a stray “yes” after a question.
-4. On a friendly brand, a greeting, thanks or identity request may include a model-phrased availability question if the customer still needs to pick both a day and a time. [The question filter](../shared/question.ts) checks the language, words, length and form twice, in the private service and again in the application. An invalid suggestion falls back to a local question. Prices, promises, instructions, dates, identity and receipts use controlled wording.
+4. For the question about the store, the [writer](../server/agent/writer.ts) might send `{"task":"availability","language":"en","tone":"friendly","cue":"apologetic"}`. The [writing prompt](../mcp/writing.ts) can elicit both “No worries at all!” and “Which day and time would suit you?” The application puts the masked identity between them. For a booking review the model can ask “Would [VISIT] suit you for delivery?” The app replaces the single marker with the validated date and time in India. The customer still needs to confirm.
 
-The [input and result types](../shared/interpret.ts) limit what can cross the boundary. STOP, requests for a person, recognised private inputs, address collection, financial safeguards and explicit approvals remain local. An unsupported, unclear or contradictory suggestion can cause a clarification. Unfamiliar phrasing and words removed by the privacy filter can still reduce comprehension. The [paired tests](../evaluation/dialogue.ts) compare local and assisted decisions for the same conversation state.
+A complete local reply exists before the writer runs. Both the private service and the app validate the draft against the task, [language vocabulary](../shared/reply-vocabulary.ts), script, length, question form and markers. Only checked generic text can enter a warm Worker's ten-minute cache, with at most 192 entries per binding. The cache key is the four codes above. Substitution happens on every use. No final sentence containing a shipment fact enters the cache. After two consecutive provider failures the writer pauses new calls for 15 seconds. The timeline tells the operator whether the wording was generated, reused, rejected or unavailable.
 
-Automatic interpretation gives Gemma 2.8 seconds when a backup is available. If it takes longer, the private service requests cancellation, ignores any late reply and tries Qwen with the same filtered input for up to 2.5 seconds. The public service allows 6.5 seconds for the whole MCP exchange. A model outage can lead to a follow-up question. It cannot authorise a change.
+This validation has limits. It can reject perfectly good regional phrasing, and allowed words can still sound awkward. A writer may ask a question but cannot change a proposal, suppress a safety message or write a receipt. The [tests](../tests/writing.test.ts) check both ordinary speech and unsafe or contradictory output. [Database tests](../tests/flow.integration.ts) interrupt in-flight generation with STOP and takeover.
+
+The [input and result types](../shared/interpret.ts) limit what can cross the boundary. STOP, requests for a person, recognised private inputs, address parsing, financial safeguards and explicit approvals remain local. The writer can request a missing address field without seeing any values. An unsupported, unclear or contradictory suggestion can cause a clarification. Unfamiliar phrasing and words removed by the privacy filter can still reduce comprehension. The [paired tests](../evaluation/dialogue.ts) compare local and assisted decisions for the same conversation state.
+
+Automatic interpretation gives Gemma 2.8 seconds when a backup is available. If it takes longer, the private service requests cancellation, ignores any late reply and tries Qwen with the same filtered input for up to 2.5 seconds. The public service allows 6.5 seconds for the whole MCP exchange. A model outage can lead to a follow-up question. It cannot authorise a change. The separate writing step has a 4.4-second outer timeout. It allows 2.6 seconds for Gemma and 1.3 seconds for Qwen. When Groq returns HTTP 429, a warm private Worker respects its retry time for that binding. While the backup is unavailable, Gemma can use up to 5.3 seconds for interpretation and 3.8 for writing. A cold instance has no shared retry timer. A rejected draft uses local wording immediately. The app keeps token counts for returned generations, including rejected ones, and skips a second charge for cache hits. Late calls or an interrupted turn can consume provider quota without appearing in application cost estimates.
 
 ### Following a customer’s correction
 

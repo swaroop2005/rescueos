@@ -1,8 +1,8 @@
-import { availabilityQuestion } from '../../shared/question'
+import { phrase, type Wording } from './writer'
 import type { Move } from '../../shared/interpret'
 import type { State } from './engine'
 import { askDay, askField, askSlot, say, slotName, type CaseInfo } from './copy'
-import { questionFor } from './dialogue'
+import { questionFor, nextQuestion, fieldTask } from './dialogue'
 import { permitted } from './policy'
 import { allowedDate, displayDate } from './time'
 
@@ -17,32 +17,60 @@ export function orderIdentity(info: CaseInfo, l: State['lang']) {
   )
 }
 
-// Facts are rendered from the current case. This function has no access to
-// the courier client, consent or credentials.
-export function answer(
+// Choose a replaceable sentence. Identity, policy details and unconfirmed
+// status remain in local code, regardless of how the model phrases it.
+export function planAnswerWording(
   move: Exclude<Move, 'request'>,
   info: CaseInfo,
   s: State,
   now: number,
-  generated?: string | null,
+  disputed = false,
+): string | Wording {
+  const render = (written?: string) => answer(move, info, s, now, written, disputed)
+  const draft = s.focus === 'delivery' && s.slot && s.date && allowedDate(s.date, now)
+  switch (move) {
+    case 'dates':
+      return phrase(s.slot ? 'day_for_slot' : 'day', render)
+    case 'slots':
+      return phrase('time', render)
+    case 'choices':
+      return phrase('options', render)
+    case 'pause':
+      return phrase('pause', render)
+    case 'landmark_help':
+      return phrase('landmark', render)
+    case 'address_help':
+      if (s.field) return phrase(fieldTask(s.field), render)
+      break
+    case 'status':
+      if (draft) return phrase('review_again', render)
+      break
+    case 'repeat':
+      if (draft) return render()
+      break
+    case 'attempt_info':
+    case 'greeting':
+    case 'order_info':
+    case 'thanks':
+      break
+    default:
+      return render()
+  }
+  if (move === 'address_help') return render()
+  const task = nextQuestion(info, s)
+  return task ? phrase(task, render) : render()
+}
+
+function answer(
+  move: Exclude<Move, 'request'>,
+  info: CaseInfo,
+  s: State,
+  now: number,
+  written?: string,
+  disputed = false,
 ) {
   const l = s.lang
-  // Only solicit a day and time if that is actually the next question.
-  // Revalidate even when a provider is replaced or mocked.
-  const open =
-    (s.focus === 'delivery' ||
-      (!s.focus &&
-        ['CUSTOMER_NOT_REACHABLE', 'FUTURE_DELIVERY_REQUESTED'].includes(info.reason))) &&
-    permitted(info.policy, 'reattempt') &&
-    info.policy.tone === 'friendly' &&
-    !s.slot &&
-    !s.date &&
-    !s.field
-  const question =
-    open && ['order_info', 'greeting', 'thanks'].includes(move)
-      ? availabilityQuestion(generated, l)
-      : undefined
-  const task = () => question ?? questionFor(info, s)
+  const task = () => questionFor(info, s, false, written)
   const canDeliver = permitted(info.policy, 'reattempt')
   const human = say(
     l,
@@ -65,6 +93,18 @@ export function answer(
     case 'thanks':
       return say(l, 'You’re welcome. ', 'Koi baat nahi. ', 'आपका स्वागत है। ', 'பரவாயில்லை. ') + task()
     case 'pause':
+      if (written)
+        return (
+          written +
+          ' ' +
+          say(
+            l,
+            'I haven’t made that change.',
+            'Abhi koi badlav nahi kiya hai.',
+            'अभी कोई बदलाव नहीं किया है।',
+            'இப்போது எந்த மாற்றமும் செய்யவில்லை.',
+          )
+        )
       return say(
         l,
         'Take your time. I haven’t made that change. Let me know when you’re ready.',
@@ -109,12 +149,27 @@ export function answer(
         ],
       } as const
       const [en, mixed, hi, ta] = reasons[info.reason]
-      return say(
+      const record = say(
         l,
-        `The courier’s report says they ${en}. If that’s wrong, please tell me.`,
-        `Courier ke note mein hai ki ${mixed}. Galat hai toh bataiye.`,
-        `कूरियर के अनुसार ${hi}। अगर यह गलत है तो बताइए।`,
-        `டெலிவரி குறிப்பின்படி ${ta}. இது தவறென்றால் சொல்லுங்கள்.`,
+        `The courier’s report says they ${en}.`,
+        `Courier ke note mein hai ki ${mixed}.`,
+        `कूरियर के अनुसार ${hi}।`,
+        `டெலிவரி குறிப்பின்படி ${ta}.`,
+      )
+      // Don't ask someone who already challenged the report to dispute it twice.
+      return (
+        record +
+        (disputed
+          ? ''
+          : say(
+              l,
+              ' If that’s wrong, please tell me.',
+              ' Galat hai toh bataiye.',
+              ' अगर यह गलत है तो बताइए।',
+              ' இது தவறென்றால் சொல்லுங்கள்.',
+            )) +
+        '\n' +
+        task()
       )
     }
     case 'status': {
@@ -122,6 +177,18 @@ export function answer(
         s.focus === 'delivery' && s.date && allowedDate(s.date, now) && s.slot
           ? displayDate(s.date, l) + ' · ' + slotName(l, s.slot) + ' (IST)'
           : ''
+      if (draft && written)
+        return (
+          say(
+            l,
+            `${draft} is still a draft. I haven’t booked it.`,
+            `${draft} abhi sirf draft hai. Book nahi hua.`,
+            `${draft} अभी केवल प्रस्ताव है। बुक नहीं हुआ है।`,
+            `${draft} இன்னும் பதிவு செய்யவில்லை.`,
+          ) +
+          ' ' +
+          written
+        )
       return draft
         ? say(
             l,
@@ -156,6 +223,18 @@ export function answer(
         'திருப்பி அனுப்பினால் பார்சல் விற்பனையாளருக்குச் செல்லும். மீண்டும் டெலிவரி இருக்காது. நீங்கள் இன்னும் அதை உறுதி செய்யவில்லை.',
       )
     case 'landmark_help':
+      if (written)
+        return (
+          say(
+            l,
+            'A landmark is a place the driver can spot, like a school or shop.',
+            'Landmark matlab paas ki koi pehchaan, jaise school ya dukaan.',
+            'पास की कोई जगह जो ड्राइवर को आसानी से दिखे, जैसे स्कूल या दुकान।',
+            'ஓட்டுநர் எளிதில் பார்க்கக்கூடிய பள்ளி அல்லது கடை போன்ற இடம்.',
+          ) +
+          ' ' +
+          written
+        )
       return say(
         l,
         'A landmark is something the driver can spot nearby, like a school or shop. What’s close to your address?',
@@ -164,7 +243,7 @@ export function answer(
         'ஓட்டுநர் எளிதில் பார்க்கக்கூடிய பள்ளி அல்லது கடை போன்ற இடம். உங்கள் வீட்டருகே என்ன இருக்கிறது?',
       )
     case 'address_help':
-      if (s.field) return askField(l, s.field, true)
+      if (s.field) return written ?? askField(l, s.field, true)
       return say(
         l,
         'For an address change, send the house or flat number, street, city, a nearby landmark and the six-digit postal PIN. Please leave out phone numbers.',
@@ -173,10 +252,10 @@ export function answer(
         'முகவரியை மாற்ற வீட்டு எண், தெரு, நகரம், அருகிலுள்ள அடையாளம், 6 இலக்க அஞ்சல் குறியீடு அனுப்புங்கள். தொலைபேசி எண் வேண்டாம்.',
       )
     case 'dates':
-      return canDeliver ? askDay(l, now, undefined, s.slot) : human
+      return canDeliver ? askDay(l, now, undefined, s.slot, false, written) : human
     case 'slots':
       return canDeliver
-        ? askSlot(l, s.date && allowedDate(s.date, now) ? s.date : undefined)
+        ? askSlot(l, s.date && allowedDate(s.date, now) ? s.date : undefined, false, written)
         : human
     case 'repeat':
       if (s.date && s.slot && s.focus === 'delivery' && allowedDate(s.date, now)) {
@@ -204,6 +283,7 @@ export function answer(
       ]
         .filter(Boolean)
         .join(' · ')
+      if (written) return written + '\n' + options
       return (
         say(
           l,

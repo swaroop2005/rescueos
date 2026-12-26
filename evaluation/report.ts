@@ -21,6 +21,15 @@ const schema = z.object({
     estimated: z.number(),
     duration: z.number(),
   }),
+  writing: z
+    .object({
+      generated: z.number().int().nonnegative(),
+      reused: z.number().int().nonnegative(),
+      rejected: z.number().int().nonnegative(),
+      unavailable: z.number().int().nonnegative(),
+    })
+    .optional(),
+  reusedInputs: z.number().int().nonnegative().optional(),
   results: z
     .array(
       z.object({

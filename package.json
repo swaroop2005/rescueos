@@ -1,7 +1,7 @@
 {
   "name": "rescueos",
   "description": "WhatsApp-style recovery for the Dellivery NDR sandbox",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,6 +21,7 @@
     "smoke": "tsx scripts/live-smoke.ts",
     "smoke:dialogue": "tsx scripts/conversation-smoke.ts",
     "compare:dialogue": "tsx evaluation/dialogue.ts",
+    "compare:writing": "tsx evaluation/writing.ts",
     "verify:scheduler": "tsx scripts/check-scheduler.ts",
     "scan": "node scripts/scan.mjs",
     "report": "tsx evaluation/report.ts",

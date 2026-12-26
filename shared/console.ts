@@ -163,6 +163,8 @@ export interface EvalRun {
     distinct: number
     date: string
     pack: string
+    writing?: { generated: number; reused: number; rejected: number; unavailable: number }
+    reusedInputs?: number
     inference?: {
       calls: number
       errors: number

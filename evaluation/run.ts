@@ -6,8 +6,29 @@ import { policyFor } from '../server/agent/policy'
 import { dueStep } from '../server/agent/silence'
 import { businessDate } from '../server/agent/time'
 import type { Action, Reason } from '../shared/domain'
-import { endpoint, configured, inference, hosted } from './hosted'
-import type { Lang } from '../shared/interpret'
+import { endpoint, configured, inference, hosted, hostWriter } from './hosted'
+import type { Lang, Analysis, AnalysisInput } from '../shared/interpret'
+import { reusableWriter } from '../server/agent/writer'
+
+// Optional for repeated pilot inputs. Only compare the already masked,
+// structured model arguments. Never deduplicate a customer's state or actions.
+const reuseInputs = process.argv.includes('--reuse-inputs')
+const answers = new Map<string, Analysis>()
+let reusedInputs = 0
+async function interpret(input: AnalysisInput) {
+  if (!reuseInputs) return hosted(input)
+  const key = JSON.stringify(input)
+  const found = answers.get(key)
+  if (found) {
+    reusedInputs++
+    return found
+  }
+  const result = await hosted(input)
+  answers.set(key, result)
+  return result
+}
+const write = reusableWriter()(hostWriter)
+const writing = { generated: 0, reused: 0, rejected: 0, unavailable: 0 }
 
 type Gold = {
   action: string
@@ -86,13 +107,18 @@ async function replay({ language, reason_code, brand, city, customer_turns }: In
   for (const [index, raw] of customer_turns.entries()) {
     last = await decide(info, state, raw, {
       now: now + 60000 * index,
-      analyze: endpoint ? hosted : undefined,
+      analyze: endpoint ? interpret : undefined,
+      write: endpoint ? write : undefined,
       serviceable: async (pin) => {
         pins.push(pin)
         return /^[1-9]\d{5}$/.test(pin) && pin !== '999999'
       },
     })
     state = last.state
+    if (last.writing) {
+      writing[last.writing.result]++
+      trace.push('Wording ' + last.writing.result)
+    }
     trace.push(last.event)
     if (last.event === 'Invalid PIN' || last.event === 'PIN not serviceable') rejected = true
     if (last.execute) {
@@ -179,6 +205,8 @@ async function main() {
   const summary = {
     mode: endpoint ? 'hosted' : 'offline',
     inference,
+    writing,
+    reusedInputs,
     date: iso(now),
     pack: createHash('sha256').update(data).digest('hex').slice(0, 12),
     total: results.length,
@@ -200,7 +228,10 @@ async function main() {
     const rows = results.filter((r) => r.lang === lang)
     console.log(lang, rows.filter((r) => r.pass).length, '/', rows.length)
   }
-  if (endpoint) console.log('Model usage', inference)
+  if (endpoint) {
+    console.log('Model usage', inference)
+    console.log('Writing', writing, 'Repeated interpreter inputs reused', reusedInputs)
+  }
   if (failures.length) console.log(failures.slice(0, 6))
   if (failures.length) process.exitCode = 1
 }

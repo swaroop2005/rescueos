@@ -74,6 +74,9 @@ describe('choosing one of the offered days in a conversation', () => {
     expect(impossible.text).toMatch(/calendar|exist|real date/i)
     expect(later.text).toMatch(/29 Dec/)
     expect(later.text).toContain('afternoon')
+    expect(impossible.text).toContain('day number')
+    expect(later.text).toContain('human')
+    expect(late.text).not.toEqual(later.text)
     expect(late.text).not.toBe(impossible.text)
     const d = await c.say('29 afternoon?')
     expect(d.state.proposal).toMatchObject({

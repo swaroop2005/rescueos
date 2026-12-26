@@ -8,6 +8,7 @@ import { commandInput, changePolicy, invite, operate, redeem, tryRescue } from '
 import { chat, detail, list, listQuery, profile, snapshot, type Desk } from '../server/db/views'
 import { intake, silence, tick } from '../server/scheduler'
 import { turn } from '../server/service'
+import intelligence from '../mcp'
 import { Vault } from '../server/privacy'
 import { reserve } from '../server/tms/limit'
 import { defaultPolicy } from '../server/agent/policy'
@@ -228,6 +229,86 @@ function gate() {
     },
   }
 }
+// Use the real MCP transports and SQL transaction with a deterministic model.
+function simulatedMcp(
+  onWrite?: () => Promise<void>,
+  reply = 'Would [VISIT] work for your delivery?',
+) {
+  const run = vi.fn(async (_model: string, prompt: unknown) => {
+    const { messages } = prompt as { messages: { content: string }[] }
+    const writing = messages[0]!.content.includes('text field')
+    if (writing) await onWrite?.()
+    return {
+      response: writing
+        ? { text: reply }
+        : { goal: 'delivery', day: null, slot: null, move: 'request', ambiguous: false },
+      usage: { prompt_tokens: writing ? 110 : 500, completion_tokens: writing ? 19 : 38 },
+    }
+  })
+  const MCP = { fetch: (r: Request) => intelligence.fetch(r, { AI: { run } }) }
+  return { connection: { ...ctx, env: { ...ctx.env, MCP } }, run }
+}
+
+it('records two separate inferences, reuses no shipment data and meters fresh wording only', async () => {
+  const { connection, run } = simulatedMcp()
+  const first = await testCase('X-WRITING-1')
+  const second = await testCase('X-WRITING-2')
+  const a = await turn(connection, first, guest, 'please try ' + date + ' morning')
+  expect(a.messages[0]?.text).toMatch(/^Would .*morning .*work for your delivery/)
+  const b = await turn(connection, second, guest, 'please try ' + date + ' evening')
+  expect(b.messages[0]?.text).toMatch(/^Would .*evening .*work for your delivery/)
+  expect(b.messages[0]?.text).not.toContain('morning')
+  expect(run).toHaveBeenCalledTimes(3)
+  const one = await info(first)
+  const two = await info(second)
+  expect(one.timeline).toContainEqual(
+    expect.objectContaining({ label: 'AI wrote reply', detail: 'Gemma · visit' }),
+  )
+  expect(two.timeline).toContainEqual(
+    expect.objectContaining({ label: 'AI wording reused', detail: 'Gemma · visit' }),
+  )
+  expect(one.ai[0]?.turns).toBe(2)
+  expect(two.ai[0]?.turns).toBe(1)
+  expect(one.ai[0]!.cost).toBeGreaterThan(two.ai[0]!.cost)
+  expect(tms.calls).toHaveLength(0)
+  await turn(connection, second, guest, 'yes')
+  expect((await info(second)).receipts).toHaveLength(1)
+  expect(run).toHaveBeenCalledTimes(3)
+})
+it('records rejected output as usage without returning or storing the unsafe sentence', async () => {
+  const { connection } = simulatedMcp(undefined, 'Would [VISIT] work for your free delivery?')
+  const id = await testCase('X-REJECTED-WRITING')
+  const { messages } = await turn(connection, id, guest, 'please try ' + date + ' morning')
+  expect(messages[0]?.text).toContain('morning (IST)')
+  const result = await info(id)
+  expect(result.ai[0]?.turns).toBe(2)
+  expect(result.timeline.some((e) => e.label === 'Reply safety fallback')).toBe(true)
+  expect(JSON.stringify(result)).not.toContain('free delivery')
+})
+it.each(['STOP', 'takeover'])(
+  'discards a reply being written when interrupted by %s',
+  async (action) => {
+    const id = await testCase('X-SLOW-WRITER-' + action)
+    const g = gate()
+    const { connection, run } = simulatedMcp(g.hold)
+    const inFlight = turn(connection, id, guest, 'please try ' + date + ' afternoon')
+    await g.entered
+    try {
+      if (action === 'STOP') await turn(other, id, guest, 'STOP')
+      else await operate(other, guest, id, { action: 'take' })
+    } finally {
+      g.unblock()
+    }
+    expect((await inFlight).messages).toHaveLength(0)
+    expect(run).toHaveBeenCalledTimes(2)
+    const record = await info(id)
+    expect(record.item.phase).toBe(action === 'STOP' ? 'opted_out' : 'human')
+    expect(record.pending).toBeUndefined()
+    expect(record.timeline.some((e) => e.label === 'AI wrote reply')).toBe(false)
+    expect(record.receipts.map((e) => e.kind)).toEqual(action === 'STOP' ? ['opt-out'] : [])
+  },
+)
+
 it('invalidates a delayed inference completion on takeover and refuses an operator promise', async () => {
   const id = await testCase('X-TAKE')
   const g = gate()

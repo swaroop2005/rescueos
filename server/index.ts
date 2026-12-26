@@ -6,7 +6,8 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { sql, withDb } from './db/client'
 import type { Env } from './env'
-import { analyze } from './agent/mcp'
+import { analyze, compose } from './agent/mcp'
+import { replyInput } from '../shared/reply'
 import { turn } from './service'
 import { equals, Vault } from './privacy'
 import { KnownError } from './db/case'
@@ -66,6 +67,12 @@ app.post('/api/admin/interpret', async (c) => {
   const turn = analysisInput.parse(await c.req.json())
   if (safeWords(turn.words) !== turn.words) return c.json({ error: 'invalid_request' }, 400)
   return c.json(await analyze(c.env.MCP, turn))
+})
+app.post('/api/admin/compose', async (c) => {
+  if (!c.env.ADMIN_KEY || !equals(c.req.header('Authorization') ?? '', 'Bearer ' + c.env.ADMIN_KEY))
+    return c.notFound()
+  const input = replyInput.parse(await c.req.json())
+  return c.json(await compose(c.env.MCP, input))
 })
 app.post('/api/admin/diagnostic', async (c) => {
   if (!equals(c.req.header('Authorization') ?? '', 'Bearer ' + c.env.ADMIN_KEY) || !c.env.ADMIN_KEY)

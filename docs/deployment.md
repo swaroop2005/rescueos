@@ -64,7 +64,9 @@ Store [Worker secrets](https://developers.cloudflare.com/workers/configuration/s
 npx wrangler deploy -c mcp/wrangler.jsonc --secrets-file "$PRIVATE_MCP_JSON"
 ```
 
-The [private Worker](../mcp/wrangler.jsonc) has workers.dev and preview URLs disabled. Keep it route-free. Only the public Worker needs the service binding.
+The [private Worker](../mcp/wrangler.jsonc) has workers.dev and preview URLs disabled. Keep it route-free. Only the public Worker needs the service binding. Deploy the private Worker first so both `interpret_delivery` and `write_reply` are available when the app rolls forward. No database change is needed for the second tool.
+
+The two calls draw from the same [daily Workers AI allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/). [Groq rate limits](https://console.groq.com/docs/rate-limits) apply independently. Use the free plans, check remaining quota in the provider dashboards and keep a margin for judging. Avoid automatic hosted replays. The local suite runs without provider calls. The warm cache covers only validated generic wording. If inference is unavailable the app keeps local questions, confirmations, withdrawals and receipt checks.
 
 ### 3. Set up the public Worker
 

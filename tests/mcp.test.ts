@@ -171,6 +171,47 @@ describe('private MCP boundary with simulated inference', () => {
     })
     expect(vi.getTimerCount()).toBe(0)
   })
+  it.each(['seconds', 'date', 'missing'] as const)(
+    'honours Groq rate limiting with a %s Retry-After',
+    async (format) => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-26T12:00:00Z'))
+      const cool = format === 'missing' ? 60000 : 8000
+      const value = format === 'date' ? new Date(Date.now() + cool).toUTCString() : '8'
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response('limited', {
+            status: 429,
+            headers: format === 'missing' ? {} : { 'Retry-After': value },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ choices: [{ message: { content: JSON.stringify(inference) } }] }),
+        )
+      vi.stubGlobal('fetch', send)
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('overloaded'))
+        .mockImplementationOnce(
+          () => new Promise((resolve) => setTimeout(() => resolve(example), 3200)),
+        )
+        .mockRejectedValue(new Error('overloaded'))
+      const env = { AI: { run }, GROQ_KEY: 'dummy' }
+      await expect(interpret(env, input)).rejects.toThrow('provider returned 429')
+      // During cooldown Gemma has the extra time the backup would have used.
+      const delayed = interpret(env, input)
+      await vi.advanceTimersByTimeAsync(3201)
+      expect((await delayed).provider).toBe('gemma')
+      await vi.advanceTimersByTimeAsync(cool - 3202)
+      await expect(interpret(env, input)).rejects.toThrow('provider returned 429')
+      expect(send).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await interpret(env, input)).provider).toBe('qwen')
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  )
   it('clears the deadline on fast success and never calls the backup', async () => {
     vi.useFakeTimers()
     const send = vi.fn()

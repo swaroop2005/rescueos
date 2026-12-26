@@ -122,7 +122,11 @@ export function slotName(l: Lang, s: Slot) {
   } as const
   return say(l, ...names[s])
 }
-export function askSlot(l: Lang, date?: string, repeat = false) {
+export function askSlot(l: Lang, date?: string, repeat = false, written?: string) {
+  if (written) {
+    const times = (['morning', 'afternoon', 'evening'] as const).map((slot) => slotName(l, slot))
+    return [date && displayDate(date, l), written, times.join(' · ')].filter(Boolean).join('\n')
+  }
   const pick = repeat
     ? say(
         l,
@@ -140,7 +144,15 @@ export function askSlot(l: Lang, date?: string, repeat = false) {
       )
   return date ? displayDate(date, l) + '\n' + pick : pick
 }
-export function askDay(l: Lang, now: number, issue?: DateIssue, slot?: Slot, repeat = false) {
+export function askDay(
+  l: Lang,
+  now: number,
+  issue?: DateIssue,
+  slot?: Slot,
+  repeat = false,
+  written?: string,
+  hint?: 'number' | 'help',
+) {
   const choices = availableDates(now).map((x) => displayDate(x, l))
   const last = choices.at(-1)!
   const reason: Record<DateIssue, string> = {
@@ -181,6 +193,56 @@ export function askDay(l: Lang, now: number, issue?: DateIssue, slot?: Slot, rep
     ),
   }
   const time = slot && slotName(l, slot)
+  if (hint) {
+    const preference =
+      time &&
+      say(
+        l,
+        `I still have ${time} as your preference.`,
+        `${time} ka slot yaad hai.`,
+        `आपने ${time} का समय चुना था।`,
+        `நீங்கள் ${time} நேரத்தைத் தேர்ந்தெடுத்தீர்கள்.`,
+      )
+    const question =
+      written ??
+      (hint === 'number'
+        ? say(
+            l,
+            'Which of these dates works for you?',
+            'Inmein se kaunsi date theek hai?',
+            'इनमें से कौन सी तारीख ठीक है?',
+            'இதில் எந்தத் தேதி வசதி?',
+          )
+        : say(
+            l,
+            'Would any of these options work?',
+            'Inmein se koi option chalega?',
+            'क्या इनमें से कोई विकल्प ठीक है?',
+            'இதில் எதாவது சரியாக இருக்குமா?',
+          ))
+    const tip =
+      hint === 'number'
+        ? say(
+            l,
+            'Just the day number is enough.',
+            'Sirf date ka number likh sakte hain.',
+            'केवल तारीख का अंक लिखना काफ़ी है।',
+            'தேதி எண்ணை மட்டும் சொன்னால் போதும்.',
+          )
+        : say(
+            l,
+            'If none work, reply “human” for help.',
+            'Kuch bhi theek na ho toh “insaan” likhein.',
+            'अगर कोई तारीख सही नहीं है, तो “इंसान” लिखें।',
+            'எதுவும் சரியில்லை என்றால் “உதவியாளர்” என்று சொல்லுங்கள்.',
+          )
+    return [
+      [issue && reason[issue], preference].filter(Boolean).join(' '),
+      question,
+      choices.join(' · '),
+      tip,
+    ].join('\n')
+  }
   const question = time
     ? say(
         l,
@@ -206,7 +268,11 @@ export function askDay(l: Lang, now: number, issue?: DateIssue, slot?: Slot, rep
       )
     : ''
   return (
-    [issue && reason[issue], question, tip].filter(Boolean).join(' ') + '\n' + choices.join(' · ')
+    [issue && reason[issue], written?.replace('[SLOT]', time ?? '') ?? question, tip]
+      .filter(Boolean)
+      .join(' ') +
+    '\n' +
+    choices.join(' · ')
   )
 }
 export function askField(l: Lang, field: AddressPart, repeat = false) {
@@ -279,7 +345,12 @@ export function askField(l: Lang, field: AddressPart, repeat = false) {
   } as const
   return say(l, ...prompts[field])
 }
-export function review(l: Lang, action: Action, revision: 'new' | 'edit' | 'suggestion' = 'new') {
+export function review(
+  l: Lang,
+  action: Action,
+  revision: 'new' | 'edit' | 'suggestion' = 'new',
+  written?: string,
+) {
   const check = say(
     l,
     'Reply Yes to confirm, or tell me what to change.',
@@ -292,6 +363,10 @@ export function review(l: Lang, action: Action, revision: 'new' | 'edit' | 'sugg
     case 'reattempt': {
       const when =
         displayDate(action.payload.date, l) + ' · ' + slotName(l, action.payload.slot) + ' (IST)'
+      if (written) {
+        detail = written.replace('[VISIT]', when)
+        break
+      }
       detail =
         revision === 'edit'
           ? say(
@@ -320,14 +395,26 @@ export function review(l: Lang, action: Action, revision: 'new' | 'edit' | 'sugg
     }
     case 'address': {
       const { line1, landmark, city, pincode } = action.payload
+      const addressQuestion = written
+        ? [
+            say(
+              l,
+              'We deliver to this PIN.',
+              'Is PIN par delivery hoti hai.',
+              'इस पिनकोड पर डिलीवरी उपलब्ध है।',
+              'இந்த அஞ்சல் குறியீட்டில் சேவை உள்ளது.',
+            ),
+            written,
+          ].join(' ')
+        : say(
+            l,
+            'We deliver to this PIN. Should I use this address?',
+            'PIN serviceable hai. Address update karein?',
+            'इस पिनकोड पर डिलीवरी उपलब्ध है। पता बदलें?',
+            'இந்த அஞ்சல் குறியீட்டில் சேவை உள்ளது. முகவரியை மாற்றவா?',
+          )
       detail =
-        say(
-          l,
-          'We deliver to this PIN. Should I use this address?',
-          'PIN serviceable hai. Address update karein?',
-          'इस पिनकोड पर डिलीवरी उपलब्ध है। पता बदलें?',
-          'இந்த அஞ்சல் குறியீட்டில் சேவை உள்ளது. முகவரியை மாற்றவா?',
-        ) +
+        addressQuestion +
         `\n${line1}, ${city} – ${pincode}\n` +
         say(l, 'Landmark', 'Landmark', 'पहचान', 'அடையாளம்') +
         ' · ' +
@@ -335,6 +422,17 @@ export function review(l: Lang, action: Action, revision: 'new' | 'edit' | 'sugg
       break
     }
     case 'payment-mode':
+      if (written) {
+        const terms = say(
+          l,
+          'COD → prepaid. Dellivery sends the payment link after confirmation. Never share an OTP or PIN here.',
+          'COD → prepaid. Confirm karne ke baad Dellivery link bhejega. OTP ya PIN kabhi na bhejein.',
+          'नकद → ऑनलाइन भुगतान। पुष्टि के बाद डेलिवरी लिंक भेजेगा। यहाँ OTP या PIN न भेजें।',
+          'பணம் → ஆன்லைன் கட்டணம். உறுதி செய்தால் டெல்லிவரி இணைப்பை அனுப்பும். OTP அல்லது PIN பகிர வேண்டாம்.',
+        )
+        detail = written + '\n' + terms
+        break
+      }
       detail = say(
         l,
         'Switch from COD to prepaid? Dellivery will send the payment link. Never share an OTP or PIN here.',
@@ -344,6 +442,17 @@ export function review(l: Lang, action: Action, revision: 'new' | 'edit' | 'sugg
       )
       break
     case 'rto':
+      if (written) {
+        const effect = say(
+          l,
+          'Confirming returns the parcel to the seller and ends delivery attempts.',
+          'Confirm karne par parcel seller ko wapas jayega aur delivery ruk jayegi.',
+          'पुष्टि पर पार्सल विक्रेता को वापस जाएगा और डिलीवरी के प्रयास रुक जाएँगे।',
+          'உறுதி செய்தால் பார்சல் விற்பனையாளருக்குத் திரும்பும். மீண்டும் டெலிவரி இருக்காது.',
+        )
+        detail = written + '\n' + effect
+        break
+      }
       detail = say(
         l,
         'Should I send this parcel back to the seller and stop delivery attempts?',

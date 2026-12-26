@@ -53,7 +53,6 @@ export const observation = z.object({
   move: z.enum(moves).optional(),
   attitude: z.enum(attitudes).optional(),
   detected: z.enum(langs).optional().catch(undefined),
-  question: z.string().max(110).nullable().optional().catch(null),
   reference: z.enum(references).nullable().optional(),
   // A verbatim time or selection clue from already-filtered words, checked before use.
   cue: z.string().max(64).nullable().optional(),
