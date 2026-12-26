@@ -1,5 +1,21 @@
 import { origin, retryAfter } from '../server/tms/client'
 
+// The live app coordinates reservations in PostgreSQL. A standalone verifier
+// has no database. Preserve the sandbox's Retry-After deadline across reads
+// and retries instead of immediately consuming the client's entire retry count.
+export function standaloneReserve(clock = Date.now) {
+  let until = 0
+  let minute: number[] = []
+  return async (pauseMs = 0) => {
+    const now = clock()
+    if (pauseMs > 0) until = Math.max(until, now + pauseMs)
+    minute = minute.filter((at) => at > now - 60000)
+    const wait = Math.max(0, until - now, minute.length >= 30 ? minute[0]! + 60000 - now : 0)
+    if (!wait && !pauseMs) minute.push(now)
+    return wait
+  }
+}
+
 type Setup =
   | { path: 'tenants'; data: { name: string } }
   | {

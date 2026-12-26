@@ -75,6 +75,9 @@ export default function Desk() {
   const location = useLocation()
   const path = '/' + (location.pathname.split('/')[1] || '')
   const active = routes.find((r) => r.path === path)
+  // A link from the offline walkthrough opens the chooser. It never creates
+  // a sandbox shipment or carries chat data without the user starting one.
+  const fromGuide = path === '/' && location.searchParams.get('try') === '1'
   const [pane, show] = useState<Pane>(null)
   const small = useMedia('(max-width: 990px)')
   const menuTrigger = useRef<HTMLButtonElement>(null)
@@ -86,6 +89,12 @@ export default function Desk() {
   const [redeemed, ready] = useState(false)
   const profile = useProfile()
   const p = profile.data
+  // A new guest receives a scoped cookie from the profile request.
+  useEffect(() => {
+    if (!fromGuide || !p) return
+    show('try')
+    go('/', true)
+  }, [fromGuide, p])
   const notifications = useList({ phase: 'engaged', limit: 6, sort: 'priority' }, 45, Boolean(p))
   const urgent = notifications.data?.total || 0
   const last = p?.lastSync
@@ -346,7 +355,7 @@ export default function Desk() {
       </Modal>
       {pane === 'search' && <SearchModal onClose={close} />}
       {pane === 'account' && <Account onClose={close} isAdmin={Boolean(p?.admin)} />}
-      {pane === 'try' && (
+      {pane === 'try' && p && (
         <TryRescue
           onClose={close}
           launch={(v) => {

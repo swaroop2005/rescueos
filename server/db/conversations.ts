@@ -56,7 +56,11 @@ export async function finish(ctx: Connection, row: Loaded, lock: Claim, d: Decis
   const terminal = ['resolved', 'closed', 'opted_out'].includes(d.phase)
   const usage = d.ai
   const assessed = usage
-    ? (usage.provider === 'gemma' ? 'Gemma' : 'Qwen') + ' · ' + usage.observation.goal
+    ? (usage.provider === 'gemma' ? 'Gemma' : 'Qwen') +
+      ' · ' +
+      (usage.observation.move && usage.observation.move !== 'request'
+        ? usage.observation.move.replaceAll('_', ' ')
+        : usage.observation.goal)
     : 'Model unavailable'
   const before = row.snapshot.proposal,
     after = d.state.proposal

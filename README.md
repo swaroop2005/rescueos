@@ -17,7 +17,7 @@ RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A 
 
 ## Test access and setup
 
-- **Live demo** — Open the [desk](https://rescueos.swaroopchandraponnada999.workers.dev) in a private window. Guest access starts automatically. Select **Try a rescue** to act as a customer. Guests can take over their own cases and preview policies. Saving brand changes and running model diagnostics require the owner's private key. No shared login is published.
+- **Live demo** — Open the [desk](https://rescueos.swaroopchandraponnada999.workers.dev) in a private window. Guest access starts automatically. Select [Try a rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1) to act as a customer. Guests can take over their own cases and preview policies. Saving brand changes and running model diagnostics require the owner's private key. No shared login is published.
 - **Automated tests** — The [judge endpoints](#judge-contract) take an AWB and a key issued by the [current TMS sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/). The 26 December change of host requires fresh credentials. The v1.1 ZIP's README still points to the previous server.
 - **Local copy** — Follow [Run it locally](#run-it-locally) to run the same interface with a disposable database and simulated transport. Local tests need no provider credentials. [.env.example](.env.example) lists hosting settings and blank secret names. [Deployment](docs/deployment.md) explains which values belong on each Worker.
 
@@ -41,6 +41,8 @@ This pilot uses fictional records and a WhatsApp-style web chat. It does not mak
 3. Confirm once. Use **Back to desk → View evidence** to check the approved proposal, TMS event count, operation ID and timing. Open **Timeline** to see the order of events.
 4. Start a second case. Use **Open in new tab**, return to the desk and **Take over**. Send an operator reply and watch the customer tab. Hand control back, then send **STOP**.
 5. Try **Address issue** with the fictional address form and PIN `999999`. Correct just the PIN to `600020` and review before confirming. Hindi and Tamil use native script.
+
+**Try a conversation in your own words.** In a new [English chat](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1), ask “Which store sent this?” and pick one of the offered dates. Try “Once my shift ends” and ask “Is that booked already?” A suggestion still needs your approval. Change it to “Actually, after lunch” and check the revised time before confirming. In **Timeline**, look for what the assistant used from the model. The [code walkthrough](docs/architecture.md#what-the-models-can-do) traces one turn.
 
 You can also type a day number and time in the chat. For example, if the 29th is offered, try **29 afternoon?** and then **Actually, after work**. The assistant can suggest a window for you to review or ask for one if the meaning is unclear. [How the message becomes a draft](docs/architecture.md#following-a-customers-correction).
 
@@ -105,7 +107,7 @@ flowchart LR
   M -->|Fallback| Q[Qwen on Groq]
 ```
 
-Models **interpret** language. The coordinator owns consent, validation, scheduling and writes. Models have no TMS or database tools. Corrections replace the current proposal. PostgreSQL stores the approved instruction and a stable operation key before dispatch. When a response is lost, the worker reads back the shipment and timeline before deciding whether to retry.
+On eligible turns, the model **interprets first**. It uses a restricted vocabulary and a summary of the last question to identify what the customer is asking, interpret a reference or suggest a delivery window. The [planner](server/agent/planner.ts) checks the evidence. The [coordinator](server/agent/engine.ts) owns consent, validation, scheduling and writes. STOP, private fields and direct approvals stay local. Models have no TMS or database tools. Corrections replace the current proposal. PostgreSQL stores the approved instruction and a stable operation key before dispatch. When a response is lost, the worker reads back the shipment and timeline before deciding whether to retry.
 
 ## AI usage log
 
@@ -113,14 +115,14 @@ Models **interpret** language. The coordinator owns consent, validation, schedul
 |---|---|---|
 | Discovery and planning | OpenAI Codex helped analyse the supplied brief, event distributions and multilingual examples, compare references and plan the architecture. | The [discovery note](docs/discovery.md) separates observed pilot data from proposed rollout targets. |
 | Implementation | Codex generated and revised TypeScript, SQL, the UI, the MCP integration, deployment scripts, tests and documentation. It also ran builds, deployments and browser checks. | The [verification record](docs/verification.md) covers fresh installs, database constraints, simulated failures and live sandbox runs. |
-| Runtime | Gemma on Cloudflare Workers AI interprets selected words through MCP. Qwen on Groq provides a fallback. Code controls consent, slots, address validation, opt-outs and writes. | [Provider comparisons](docs/verification.md#comparing-the-providers) and [regression tests](tests) cover ambiguous language and provider failure. |
+| Runtime | Gemma on Cloudflare Workers AI interprets eligible turns through MCP. Qwen on Groq backs it up. A [paired test](evaluation/dialogue.ts) compares the same messages with and without inference. Code controls consent, slots, address validation, opt-outs and writes. | [Provider comparisons](docs/verification.md#comparing-the-providers) and [regression tests](tests) cover ambiguous language and provider failure. |
 | Debugging | Codex reproduced dropped replies, slow requests and the old sandbox's HTTP 500 responses, then helped migrate to the host listed in the updated brief. | A separate tenant, read-back of shipment state and an event count distinguish a verified write from a chat acknowledgement. |
 
 The supplied scenarios informed development. They are an in-sample benchmark. No hidden customer conversations were available.
 
 ## What passed
 
-The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51939651027) tested both evaluation routes on the replacement sandbox, all five courier updates and recovery after losing a successful reply. A separate live test in each of the four languages produced one corrected booking even after a second confirmation. In a separate simulation, hosted and offline replays each matched 300/300 supplied outcomes across 130 distinct customer sequences. Two of the 154 hosted model calls were unavailable. [Verification notes](docs/verification.md) explain what these tests establish and which results still need final delivery scans.
+[Version 1.3 checks](docs/verification.md#version-13-dialogue-checks) cover multilingual conversation, corrections and repeated approvals on the replacement sandbox. Hosted and offline replays each matched 300/300 supplied outcomes across 130 distinct customer sequences using simulated transport. Separate [paired checks](evaluation/dialogue.ts) probe questions and indirect preferences that the supplied cases rarely exercise. [Cloud verification](https://github.com/swaroop2005/rescueos/actions/workflows/verify.yml) covers both evaluation routes and recovery after a lost response.
 
 ## Run it locally
 
@@ -143,7 +145,7 @@ npm run evaluate -- /path/to/sample_conversations.jsonl
 
 The [pilot pack](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip) stays outside this repository. Evaluation replays the 300 supplied scenarios against a simulated TMS and a recorded Monday. There are 130 distinct turn sequences including silence. The pack was inspected during design. Treat the score as an in-sample regression benchmark. Separate variation tests, live writes and a cloud runner check other failure modes.
 
-**Rehearse the interface offline.** Stop the development server to free port 5173. After the browser installation, this command tests the interface against a fresh local database and simulated TMS. It ignores `RESCUE_URL`. The ten write scenarios include a dropped response, operator takeover, a corrected appointment and STOP. The two checks that require deployed assets or imported benchmark results run separately on the public site.
+**Rehearse the interface offline.** Stop the development server to free port 5173. After the browser installation, this command tests the interface against a fresh local database and simulated TMS. It ignores `RESCUE_URL`. The local write scenarios include a dropped response, operator takeover, a corrected appointment and STOP. The two checks that require deployed assets or imported benchmark results run separately on the public site.
 
 ```sh
 npx playwright install chromium --only-shell
@@ -155,6 +157,7 @@ npm run test:ui
 ```sh
 export RESCUE_URL=https://rescueos.swaroopchandraponnada999.workers.dev
 npm run smoke -- "$RESCUE_URL" --all
+npm run smoke:dialogue -- "$RESCUE_URL"
 npm run verify:scheduler -- "$RESCUE_URL"
 npx playwright install chromium --only-shell
 npm run e2e

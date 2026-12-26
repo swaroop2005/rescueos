@@ -216,3 +216,61 @@ describe('private MCP boundary with simulated inference', () => {
     expect((await decide(context, d.state, 'yes', tools)).execute).toEqual(d.state.proposal)
   })
 })
+
+describe('private conversation plan', () => {
+  it('allows a typed memory of the last question, without a raw message or delivery record', async () => {
+    const run = vi.fn(async (_model: string, _request: unknown) => ({
+      ...example,
+      response: {
+        ...inference,
+        move: 'request',
+        cue: 'once the shift ends',
+        slot: 'evening',
+      },
+    }))
+    const binding = { fetch: (r: Request) => service.fetch(r, { AI: { run } }) }
+    const tools = {
+      now: Date.parse('2026-12-21T10:00:00+05:30'),
+      serviceable: async () => true,
+      analyze: (value: AnalysisInput) => analyze(binding, value),
+    }
+    const first = await decide(context, initial(context), 'Tuesday', tools)
+    const second = await decide(context, first.state, 'Once the shift ends', tools)
+    const body = run.mock.calls.at(-1)![1] as { messages: { content: string }[] }
+    expect(JSON.parse(body.messages[1]!.content)).toEqual({
+      context: 'delivery',
+      language: 'en',
+      words: 'once the shift ends',
+      previous: { waitingFor: 'slot', dayOffset: 1 },
+    })
+    expect(second.state.proposal).toMatchObject({ kind: 'reattempt', payload: { slot: 'evening' } })
+    expect(second.execute).toBeUndefined()
+  })
+  it.each([
+    { waitingFor: 'review', line1: 'Unknown street' },
+    { waitingFor: 'day', dayOffset: 30 },
+    { waitingFor: 'slot', slot: 'overnight' },
+    { waitingFor: 'review', about: 'secret_profile' },
+    { waitingFor: 'free-form-text' },
+  ])('rejects untrusted state before it reaches a provider', async (previous) => {
+    const run = vi.fn(async () => example)
+    const binding = { fetch: (r: Request) => service.fetch(r, { AI: { run } }) }
+    await expect(analyze(binding, { ...input, previous } as AnalysisInput)).rejects.toThrow()
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('drops unsafe prose, extra commands and an invented cue at the service', async () => {
+    const run = vi.fn(async () => ({
+      response: {
+        ...inference,
+        move: 'order_info',
+        question: 'Do you want a guaranteed refund?',
+        cue: 'at sunset',
+        execute: 'return',
+        approved: true,
+        tracking: 'invented',
+      },
+    }))
+    const result = await interpret({ AI: { run } }, input)
+    expect(result.observation).toEqual({ ...inference, move: 'order_info' })
+  })
+})

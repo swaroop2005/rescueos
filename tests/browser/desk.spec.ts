@@ -79,6 +79,37 @@ test(
   },
 )
 
+test('walkthrough opens the live chooser without starting or sharing a conversation', async ({
+  page,
+}) => {
+  let starts = 0
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/desk/try')) starts++
+  })
+  let release!: () => void
+  const delay = new Promise<void>((done) => {
+    release = done
+  })
+  await page.route('**/api/desk/profile', async (route) => {
+    await delay
+    await route.continue()
+  })
+  const requested = page.waitForRequest('**/api/desk/profile')
+  await page.goto('/?try=1')
+  await requested
+  const modal = page.getByRole('dialog', { name: 'Try a rescue' })
+  await expect(modal).toHaveCount(0)
+  release()
+  await expect(modal).toBeVisible()
+  await expect(modal.getByRole('group', { name: 'Delivery issue' })).toBeVisible()
+  await expect(page).toHaveURL(/\/$/)
+  await page.keyboard.press('Escape')
+  await expect(modal).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: /Delivery overview/i })).toBeVisible()
+  await expect(modal).toHaveCount(0)
+  expect(starts).toBe(0)
+})
 test('brand, issue and status filter, shipment drawer, private role limits', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('.stat')).toHaveCount(4)
@@ -938,6 +969,51 @@ test.describe('Synthetic sandbox writes', () => {
     await btn(page, 'Back to desk').click()
     await btn(page, 'Show case details').click()
     await expect(page.getByRole('dialog')).toContainText('Opted out')
+  })
+  test('hosted models answer a new question and revise an indirect preference safely', async ({
+    page,
+  }) => {
+    test.skip(
+      process.env.RESCUE_AI_TEST !== '1' || process.env.RESCUE_REHEARSAL === '1',
+      'Requires a live model and a synthetic sandbox shipment.',
+    )
+    await page.goto('/?try=1')
+    await btn(page, 'Unreachable').click()
+    await btn(page, 'Open customer chat').click()
+    await expect(page.locator('.customer-body')).toBeVisible()
+    const last = page.locator('.customer-log .bubble p').last()
+    const ref = await page
+      .locator('.customer-log .bubble p')
+      .filter({ hasText: '••••' })
+      .first()
+      .innerText()
+    const tail = ref.match(/••••.{4}/)?.[0]
+    expect(tail).toBeTruthy()
+    await send(page, 'Which store sent this?')
+    await expect(last).toContainText(tail!)
+    await expect(btn(page, 'Yes, confirm')).toHaveCount(0)
+    const chosen = availableDates(Date.now()).at(-1)!
+    await send(page, String(Number(chosen.slice(-2))))
+    await expect(last).toContainText(displayDate(chosen, 'en'))
+    await send(page, 'Once my shift ends')
+    await expect(last).toContainText('evening (IST)')
+    await expect(btn(page, 'Yes, confirm')).toBeVisible()
+    await send(page, 'Are you sure?')
+    await expect(btn(page, 'Yes, confirm')).toHaveCount(0)
+    await send(page, 'yes')
+    await expect(page.locator('.customer-end')).toHaveCount(0)
+    await send(page, 'Actually, after lunch instead')
+    await expect(last).toContainText(displayDate(chosen, 'en') + ' · afternoon (IST)')
+    await btn(page, 'Yes, confirm').click()
+    await expect(page.locator('.customer-end')).toBeVisible({ timeout: 80000 })
+    await btn(page, 'Back to desk').click()
+    const sidebar = page.locator('.case-sidebar')
+    await expect(sidebar.locator('.proof')).toContainText(chosen + ' · afternoon IST')
+    await btn(page, 'View evidence').click()
+    await expect(sidebar.locator('.proof')).toContainText('1 entry')
+    await sidebar.getByRole('button', { name: /Timeline/ }).click()
+    await expect(sidebar).toContainText(/Gemma|Qwen/)
+    await expect(sidebar).toContainText('Time suggested')
   })
   test('free text keeps a time preference and reviews a short day before booking', async ({
     page,

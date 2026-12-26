@@ -49,9 +49,32 @@ The location parser separates a shipping label from delivery instructions, so �
 
 ## What the models can do
 
-[The internal MCP client](../server/agent/mcp.ts) negotiates a Streamable HTTP connection over a private [Worker service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/). The [MCP server](../mcp/index.ts) exposes one tool, `interpret_delivery`, with no public route, database binding or TMS credential. It receives a language, a goal category and approved words from the current message. An optional `dayOffset` represents a validated day from 0 to 3. It uses [Gemma on Workers AI or Qwen on Groq](../mcp/models.ts).
+[The internal MCP client](../server/agent/mcp.ts) negotiates a Streamable HTTP connection over a private [Worker service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/). The [MCP server](../mcp/index.ts) exposes one tool, `interpret_delivery`, with no public route, database binding or TMS credential. [Gemma on Workers AI and Qwen on Groq](../mcp/models.ts) receive approved words, a language, the current task and, when available, a compact summary of the last question. The app does not forward the chat history. A date can travel as an offset from 0 to 3.
 
-For example, “I am home now. Can the driver come back?” can produce a delivery intent. The assistant then asks which date works. A proposal still needs an allowed date and slot. A model response cannot schedule a visit, cancel an order, authorise itself, write an address or send free-form promises. The coordinator validates typed suggestions, prefers explicit corrections, and can ask a question or hand over when inference fails. Direct STOP, sensitive address collection and confirmation work without inference.
+```mermaid
+flowchart TD
+  C[Customer turn] --> P{Private or high priority?}
+  P -->|STOP or safety| S[Local safety response]
+  P -->|Address or explicit answer| L[Local handling]
+  P -->|Eligible language| I[Private model interpretation]
+  I -->|Typed suggestion| V[Validate with the current case]
+  I -->|Error or uncertainty| F[Local reading or clarification]
+  F --> V
+  L --> V
+  V -->|Question| A[Answer from the case]
+  V -->|New preference| R[Show a review]
+  R -->|Next message| C
+  V -->|Valid approval of current review| O[Save operation for dispatch]
+```
+
+**Follow one exchange in the code**
+
+1. “Sorry, which order is this?” passes the local privacy and safety checks. [listen](../server/agent/interpretation.ts) asks the model to identify the purpose of the message. A suggested `order_info` makes [answer](../server/agent/answers.ts) insert the brand and last four tracking characters from this case. The model never supplies those facts.
+2. The customer gives an eligible day. [previousQuestion](../server/agent/dialogue.ts) can now describe the missing slot and relative day. For “once my shift ends”, the model can propose evening with a quote from the approved words. This is a guess about availability. [checkReading](../server/agent/planner.ts) checks for a real clue, negation, conflicting times or days and explicit corrections. The customer sees the full suggested visit.
+3. “Is that already booked?” calls for a status answer. The earlier proposal loses its approval authority. A later “actually after lunch” keeps the date and proposes afternoon. Only an explicit confirmation of the current review can start a write. [The browser check](../tests/browser/desk.spec.ts) also tests a stray “yes” after a question.
+4. On a friendly brand, a greeting, thanks or identity request may include a model-phrased availability question if the customer still needs to pick both a day and a time. [The question filter](../shared/question.ts) checks the language, words, length and form twice, in the private service and again in the application. An invalid suggestion falls back to a local question. Prices, promises, instructions, dates, identity and receipts use controlled wording.
+
+The [input and result types](../shared/interpret.ts) limit what can cross the boundary. STOP, requests for a person, recognised private inputs, address collection, financial safeguards and explicit approvals remain local. An unsupported, unclear or contradictory suggestion can cause a clarification. Unfamiliar phrasing and words removed by the privacy filter can still reduce comprehension. The [paired tests](../evaluation/dialogue.ts) compare local and assisted decisions for the same conversation state.
 
 Automatic interpretation gives Gemma 2.8 seconds when a backup is available. If it takes longer, the private service requests cancellation, ignores any late reply and tries Qwen with the same filtered input for up to 2.5 seconds. The public service allows 6.5 seconds for the whole MCP exchange. A model outage can lead to a follow-up question. It cannot authorise a change.
 

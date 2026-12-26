@@ -9,31 +9,31 @@ export function say(lang: Lang, ...[en, hinglish, hi, ta]: [string, string, stri
 
 const reasonCopy: Record<Reason, [string, string, string, string]> = {
   CUSTOMER_NOT_REACHABLE: [
-    'We couldn’t reach you. Which day and time slot would work for another attempt?',
+    'We couldn’t reach you for your delivery. When would you like us to try again?',
     'Aapse contact nahi ho paaya. Dobara delivery ke liye kaunsa din aur time theek rahega?',
     'आपसे संपर्क नहीं हो पाया। दोबारा डिलीवरी के लिए कौन सा दिन और समय ठीक रहेगा?',
     'உங்களைத் தொடர்புகொள்ள முடியவில்லை. மீண்டும் எந்த நாளில், எந்த நேரத்தில் வரலாம்?',
   ],
   FUTURE_DELIVERY_REQUESTED: [
-    'The courier noted a request for a later delivery. Which day and slot would suit you?',
-    'Courier ne baad mein delivery ka note kiya hai. Kaunsa din aur slot chahiye?',
+    'The courier left a note to try again later. What day and time would suit you?',
+    'Courier ne baad mein aane ko likha hai. Kaunsa din aur time theek rahega?',
     'कूरियर के अनुसार आपने बाद में डिलीवरी मांगी थी। कौन सा दिन और समय सही रहेगा?',
     'பிறகு வரச் சொன்னதாகக் குறிப்பு உள்ளது. எந்த நாள், எந்த நேரம் வசதியாக இருக்கும்?',
   ],
   CUSTOMER_REFUSED: [
-    'The courier reported a refusal. Would you still like the order, or did you not order it?',
-    'Courier ne delivery refuse hone ka note kiya hai. Order abhi bhi chahiye ya aapne order nahi kiya tha?',
-    'कूरियर ने लिखा है कि डिलीवरी लेने से मना किया गया। क्या आपको ऑर्डर अभी भी चाहिए या आपने यह ऑर्डर नहीं किया था?',
-    'பார்சலை ஏற்கவில்லை எனக் குறிப்பு உள்ளது. உங்களுக்கு இன்னும் வேண்டுமா அல்லது நீங்கள் ஆர்டர் செய்யவில்லையா?',
+    'The courier marked the order as refused. Would you still like the parcel?',
+    'Courier ke note mein likha hai ki parcel lene se mana kiya gaya. Kya aapko abhi bhi parcel chahiye?',
+    'कूरियर ने लिखा है कि डिलीवरी लेने से मना किया गया। क्या आपको अभी भी पार्सल चाहिए?',
+    'பார்சலை ஏற்கவில்லை எனக் குறிப்பு உள்ளது. உங்களுக்கு இன்னும் பார்சல் வேண்டுமா?',
   ],
   ADDRESS_ISSUE: [
-    'The courier had trouble finding the address. Please share the house or flat number, street, nearby landmark, city and six-digit PIN.',
+    'The courier couldn’t find your address. Could you share the house or flat number, street, nearby landmark, city and six-digit PIN?',
     'Address dhoondhne mein dikkat hui. House ya flat number, street, paas ka landmark, city aur 6-digit PIN bhej dein.',
     'कूरियर को पता नहीं मिला। घर या फ़्लैट नंबर, सड़क, पास की पहचान, शहर और 6 अंकों का पिनकोड भेजें।',
     'முகவரியைக் கண்டுபிடிக்க முடியவில்லை. வீட்டு எண், தெரு, அருகிலுள்ள அடையாளம், நகரம், 6 இலக்க அஞ்சல் குறியீடு ஆகியவற்றை அனுப்புங்கள்.',
   ],
   COD_NOT_READY: [
-    'Cash wasn’t available for this COD delivery. Would you like a secure online payment link or a different delivery slot?',
+    'Cash wasn’t ready at the door. Would you like a payment link, or should we try again another time?',
     'COD ke liye cash ready nahi tha. Online payment link chahiye ya doosra delivery slot?',
     'डिलीवरी पर नकद राशि तैयार नहीं थी। ऑनलाइन भुगतान का लिंक चाहिए या किसी और समय डिलीवरी कराएँगे?',
     'பணம் தயாராக இல்லாததால் டெலிவரி முடியவில்லை. ஆன்லைன் பணம் செலுத்தும் இணைப்பு வேண்டுமா அல்லது வேறு நேரத்தில் வரலாமா?',
@@ -122,16 +122,25 @@ export function slotName(l: Lang, s: Slot) {
   } as const
   return say(l, ...names[s])
 }
-export function askSlot(l: Lang) {
-  return say(
-    l,
-    'Which slot works best — morning, afternoon or evening?',
-    'Kaunsa slot chahiye — subah, dopahar ya shaam?',
-    'कौन सा समय ठीक है — सुबह, दोपहर या शाम?',
-    'காலை, மதியம் அல்லது மாலை — எது வசதி?',
-  )
+export function askSlot(l: Lang, date?: string, repeat = false) {
+  const pick = repeat
+    ? say(
+        l,
+        'You can reply with just “morning”, “afternoon” or “evening”.',
+        'Bas “subah”, “dopahar” ya “shaam” likh dein.',
+        'सिर्फ़ “सुबह”, “दोपहर” या “शाम” लिख सकते हैं।',
+        '“காலை”, “மதியம்” அல்லது “மாலை” என்று மட்டும் சொல்லலாம்.',
+      )
+    : say(
+        l,
+        'Which slot works best — morning, afternoon or evening?',
+        'Kaunsa slot chahiye — subah, dopahar ya shaam?',
+        'कौन सा समय ठीक है — सुबह, दोपहर या शाम?',
+        'காலை, மதியம் அல்லது மாலை — எது வசதி?',
+      )
+  return date ? displayDate(date, l) + '\n' + pick : pick
 }
-export function askDay(l: Lang, now: number, issue?: DateIssue, slot?: Slot) {
+export function askDay(l: Lang, now: number, issue?: DateIssue, slot?: Slot, repeat = false) {
   const choices = availableDates(now).map((x) => displayDate(x, l))
   const last = choices.at(-1)!
   const reason: Record<DateIssue, string> = {
@@ -187,9 +196,55 @@ export function askDay(l: Lang, now: number, issue?: DateIssue, slot?: Slot) {
         'कौन सी तारीख ठीक है?',
         'எந்த தேதி வசதி?',
       )
-  return (issue ? reason[issue] + ' ' : '') + question + '\n' + choices.join(' · ')
+  const tip = repeat
+    ? say(
+        l,
+        'You can reply with just the day number.',
+        'Sirf date ka number bhi likh sakte hain.',
+        'सिर्फ़ तारीख का अंक भी लिख सकते हैं।',
+        'தேதி எண்ணை மட்டும் சொன்னாலும் போதும்.',
+      )
+    : ''
+  return (
+    [issue && reason[issue], question, tip].filter(Boolean).join(' ') + '\n' + choices.join(' · ')
+  )
 }
-export function askField(l: Lang, field: AddressPart) {
+export function askField(l: Lang, field: AddressPart, repeat = false) {
+  if (repeat) {
+    const help: Record<AddressPart, [string, string, string, string]> = {
+      landmark: [
+        'A school or shop nearby would help. What should the driver look for?',
+        'Paas ka school ya dukaan bata sakte hain. Driver ko kya dikhega?',
+        'पास का कोई स्कूल या दुकान बता सकते हैं। ड्राइवर किसे देखकर पहुँचे?',
+        'அருகே பள்ளி அல்லது கடை உள்ளதா? ஓட்டுநர் எதை அடையாளமாகப் பார்க்கலாம்?',
+      ],
+      house: [
+        'Just the house or flat number is enough, like “4B”.',
+        'Sirf ghar ya flat ka number likh dein, jaise “4B”.',
+        'बस मकान या फ़्लैट नंबर लिखें, जैसे “4B”।',
+        'வீட்டு எண் மட்டும் போதும், எடுத்துக்காட்டாக “4B”.',
+      ],
+      line1: [
+        'Start with the house number and street. We can fill in the rest next.',
+        'Pehle ghar ka number aur street likh dein. Baaki phir dekh lenge.',
+        'पहले मकान नंबर और सड़क का नाम लिखें। बाकी बाद में पूछ लूँगा।',
+        'முதலில் வீட்டு எண்ணும் தெருப் பெயரும் போதும். பிறகு மற்ற விவரங்களைக் கேட்கிறேன்.',
+      ],
+      city: [
+        'Just the name of the delivery city, please.',
+        'Sirf delivery wali city ka naam likh dein.',
+        'बस उस शहर का नाम लिखें जहाँ डिलीवरी चाहिए।',
+        'டெலிவரி செய்ய வேண்டிய நகரத்தின் பெயர் மட்டும் போதும்.',
+      ],
+      pincode: [
+        'I need the six digits of the postal PIN for this address. Please leave out any OTP.',
+        'Is address ka 6-digit postal PIN chahiye. OTP mat bhejein.',
+        'इस पते का 6 अंकों का डाक पिनकोड चाहिए। OTP न भेजें।',
+        'இந்த முகவரியின் 6 இலக்க அஞ்சல் குறியீடு மட்டும் தேவை. OTP அனுப்பாதீர்கள்.',
+      ],
+    }
+    return say(l, ...help[field])
+  }
   const prompts: Record<AddressPart, [string, string, string, string]> = {
     house: [
       'What is the house or flat number?',
@@ -224,7 +279,7 @@ export function askField(l: Lang, field: AddressPart) {
   } as const
   return say(l, ...prompts[field])
 }
-export function review(l: Lang, action: Action) {
+export function review(l: Lang, action: Action, revision: 'new' | 'edit' | 'suggestion' = 'new') {
   const check = say(
     l,
     'Reply Yes to confirm, or tell me what to change.',
@@ -237,13 +292,30 @@ export function review(l: Lang, action: Action) {
     case 'reattempt': {
       const when =
         displayDate(action.payload.date, l) + ' · ' + slotName(l, action.payload.slot) + ' (IST)'
-      detail = say(
-        l,
-        'Schedule another delivery attempt for ' + when + '?',
-        when + ' par delivery dobara schedule karein?',
-        when + ' को डिलीवरी का फिर से प्रयास करें?',
-        when + ' மீண்டும் டெலிவரிக்கு வரலாமா?',
-      )
+      detail =
+        revision === 'edit'
+          ? say(
+              l,
+              `Got it. Should I switch the delivery to ${when}?`,
+              `Theek hai. Delivery ${when} par badal dein?`,
+              `ठीक है। डिलीवरी का समय बदलकर ${when} कर दूँ?`,
+              `சரி. டெலிவரியை ${when} என மாற்றலாமா?`,
+            )
+          : revision === 'suggestion'
+            ? say(
+                l,
+                `Would ${when} work for you?`,
+                `${when} aapke liye theek rahega?`,
+                `क्या ${when} आपके लिए ठीक रहेगा?`,
+                `${when} உங்களுக்கு வசதியா?`,
+              )
+            : say(
+                l,
+                'Schedule another delivery attempt for ' + when + '?',
+                when + ' par delivery dobara schedule karein?',
+                when + ' को डिलीवरी का फिर से प्रयास करें?',
+                when + ' மீண்டும் டெலிவரிக்கு வரலாமா?',
+              )
       break
     }
     case 'address': {
@@ -251,7 +323,7 @@ export function review(l: Lang, action: Action) {
       detail =
         say(
           l,
-          'This PIN is serviceable. Update the delivery address?',
+          'We deliver to this PIN. Should I use this address?',
           'PIN serviceable hai. Address update karein?',
           'इस पिनकोड पर डिलीवरी उपलब्ध है। पता बदलें?',
           'இந்த அஞ்சல் குறியீட்டில் சேவை உள்ளது. முகவரியை மாற்றவா?',
@@ -274,7 +346,7 @@ export function review(l: Lang, action: Action) {
     case 'rto':
       detail = say(
         l,
-        'Return this shipment to the seller and stop delivery attempts?',
+        'Should I send this parcel back to the seller and stop delivery attempts?',
         'Delivery rok kar parcel seller ko wapas bhej dein?',
         'डिलीवरी रोककर पार्सल विक्रेता को वापस भेजें?',
         'டெலிவரியை நிறுத்தி பார்சலை விற்பனையாளருக்குத் திருப்பி அனுப்பவா?',

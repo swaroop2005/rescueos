@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fixture } from '../scripts/sandbox-fixture'
+import { fixture, standaloneReserve } from '../scripts/sandbox-fixture'
 import { origin } from '../server/tms/client'
 
 const ndr = {
@@ -13,6 +13,20 @@ const noWait = async (_ms: number) => {}
 afterEach(() => vi.unstubAllGlobals())
 
 describe('isolated smoke test setup', () => {
+  it('keeps rolling reservations and an upstream retry deadline across standalone calls', async () => {
+    let now = 100
+    const reserve = standaloneReserve(() => now)
+    expect(await reserve(5000)).toBe(5000)
+    now += 1000
+    expect(await reserve(500)).toBe(4000)
+    now += 4000
+    for (let i = 0; i < 30; i++) expect(await reserve()).toBe(0)
+    expect(await reserve()).toBe(60000)
+    now += 45000
+    expect(await reserve()).toBe(15000)
+    now += 15000
+    expect(await reserve()).toBe(0)
+  })
   it('backs off after transient fixture failures with one key and a fixed destination', async () => {
     const send = vi
       .fn<typeof fetch>()

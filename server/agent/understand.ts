@@ -34,19 +34,19 @@ export function identify(value: string, prev: Lang): Lang {
   if (/[\u0b80-\u0bff]/.test(text)) return 'ta'
   if (/[\u0900-\u097f]/.test(text)) return 'hi'
   if (
-    /\b(naalai|nalai|naalaikku|naaliku|naalaiku|kaalai|maalai|varunga|vaanga|vendam|venum|anuppu(nga)?|mathiyam|madhiya(m)?|indru)\b/.test(
+    /\b(naalai|nalai|naalaikku|naaliku|vanakkam|enna|eppo|irunga|nandri|konjam|mudinju|epdi|entha|naalaiku|kaalai|maalai|varunga|vaanga|vendam|venum|anuppu(nga)?|mathiyam|madhiya(m)?|indru)\b/.test(
       text,
     )
   )
     return 'ta'
   if (
-    /\b(haan+|ha+n|karo|karna|abhi|mat|kal|aaj|aaja[on]|parso+n?|sha+m|suba+h?|dopa?h[ae]r|bhai(ya)?|hai|aap|batao|bhej[o]?|kya|chahiye|chaiye|chahie|ghar|theek|thik|sahi|thi|tha|hoon|nahi+n?|nhi|wapas|vapas|bhejna|kardo|chalega|galat|kijiye|accha|shukriya|yaar|paise|lunga|mera|mujhe|ko|kyun)\b/.test(
+    /\b(haan+|ha+n|karo|karna|abhi|mat|kal|aaj|aaja[on]|parso+n?|sha+m|suba+h?|dopa?h[ae]r|bhai(ya)?|hai|aap|batao|bhej[o]?|kya|chahiye|chaiye|chahie|ghar|theek|thik|sahi|thi|tha|hoon|nahi+n?|nhi|wapas|vapas|bhejna|kardo|chalega|galat|kijiye|accha|shukriya|yaar|paise|lunga|mera|mujhe|ko|kyun|kaunsa|kaise|hoga|doosra|dusra|baad|khatam|kaam|waala|wala|namaste|aana)\b/.test(
       text,
     )
   )
     return 'hinglish'
   if (
-    /\b(i|we|english|want|can|could|please|delivery|deliver|tomorrow|today|yes|don't|not|never|address|need|send|time|cash|give|change|right|return|correct|you|stop wasting|ordered|cancel|help|no thanks|what|where|morning|afternoon|evening)\b/.test(
+    /\b(i|we|english|want|can|could|please|delivery|deliver|tomorrow|today|yes|don't|not|never|address|need|send|time|after|before|work|hi there|cash|give|change|right|return|correct|you|stop wasting|ordered|cancel|help|no thanks|what|where|morning|afternoon|evening)\b/.test(
       text,
     )
   )

@@ -1,9 +1,14 @@
 import { readAddressForm } from '../../shared/address-form'
 import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/domain'
-import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
+import type { Analysis, AnalysisInput, Lang, Move, Slot } from '../../shared/interpret'
 import { mismatch, reconciliationMessage } from './reconciliation'
 import { acceptsProposal, isAffirmative } from './consent'
-import { allowedDate, businessDate, dateIssue, mentionsWindow, normalize, readTime } from './time'
+import { answer, orderIdentity } from './answers'
+import { listen, replyLanguage } from './interpretation'
+import { checkReading } from './planner'
+import { disputesReport } from './report'
+import { attitudeOf, leadIn, questionFor, requestText } from './dialogue'
+import { allowedDate, availableDates, dateIssue, normalize } from './time'
 import {
   opening,
   askDay,
@@ -21,9 +26,7 @@ import {
   command,
   financial,
   identify,
-  interests,
   isOptOut,
-  modelInput,
   offTopic,
   preferred,
   privateInput,
@@ -47,6 +50,8 @@ const kinds: Record<Goal, ActionKind> = {
 export type State = {
   lang: Lang
   focus?: Goal
+  about?: Move
+  offered?: { kind: 'day'; days: string[] } | { kind: 'slot' }
   date?: string
   slot?: Slot
   address?: AddressDraft
@@ -75,6 +80,10 @@ export type Decision = {
   interpretation?:
     | 'Intent suggested'
     | 'Time suggested'
+    | 'Choice interpreted'
+    | 'Question interpreted'
+    | 'Follow-up phrased'
+    | 'Tone adapted'
     | 'Independent check'
     | 'Different interpretation'
     | 'Model uncertain'
@@ -124,12 +133,17 @@ export function afterSuccess(state: State, action: Action, now: number, policy?:
       s.proposal = booking(s.date, s.slot)
     } else if (next === 'prepaid')
       s.proposal = { kind: 'payment-mode', payload: { mode: 'prepaid' } }
+    if (next === 'delivery' && !s.proposal)
+      s.offered =
+        s.date && allowedDate(s.date, now)
+          ? { kind: 'slot' }
+          : { kind: 'day', days: availableDates(now) }
     const question = s.proposal
       ? review(s.lang, s.proposal)
       : next === 'address'
         ? askField(s.lang, 'line1')
         : s.date && allowedDate(s.date, now)
-          ? askSlot(s.lang)
+          ? askSlot(s.lang, s.date)
           : askDay(s.lang, now)
     return {
       state: s,
@@ -167,8 +181,12 @@ export async function decide(
     /[\u0900-\u097f\u0b80-\u0bff]|\b(?:hai|bhai|galat|mera|ke paas|ko|please|my|change|use)\b/u.test(
       t,
     )
-  const l = form ? prior.lang : identify(localized ? t : location.request, prior.lang)
+  let l = form ? prior.lang : identify(localized ? t : location.request, prior.lang)
   const s: State = { ...prior, queue: [...prior.queue], lang: l, turns: prior.turns + 1 }
+  // Position words like “the second one” refer only to the last displayed list.
+  delete s.offered
+  delete s.about
+  let prefix = ''
   let ai: Analysis | undefined
   let interpretation: Decision['interpretation']
   const result = (
@@ -176,7 +194,21 @@ export async function decide(
     event: string,
     phase: Phase = 'active',
     outcome?: string,
-  ): Decision => ({ state: s, phase, text, event, outcome, ai, interpretation })
+  ): Decision => {
+    if (
+      [
+        'Date needed',
+        'Previous date expired',
+        'Invalid date',
+        'Availability unclear',
+        'Date choices',
+      ].includes(event)
+    )
+      s.offered = { kind: 'day', days: availableDates(now) }
+    if (event === 'Slot needed' || event === 'Time choices') s.offered = { kind: 'slot' }
+    const welcome = phase === 'review' || (phase === 'active' && !outcome) ? prefix : ''
+    return { state: s, phase, text: welcome + text, event, outcome, ai, interpretation }
+  }
   const handoff = (event: string) => {
     delete s.proposal
     return result(transfer(l), event, 'human')
@@ -185,21 +217,57 @@ export async function decide(
     if (!permitted(info.policy, action.kind)) return handoff('Action outside brand policy')
     s.proposal = action
     s.uncertain = 0
-    return result(review(l, action), 'Awaiting confirmation', 'review')
+    const before = prior.proposal
+    const edited =
+      action.kind === 'reattempt' &&
+      before?.kind === 'reattempt' &&
+      (before.payload.slot !== action.payload.slot || before.payload.date !== action.payload.date)
+    const style =
+      interpretation === 'Time suggested' || interpretation === 'Choice interpreted'
+        ? 'suggestion'
+        : edited
+          ? 'edit'
+          : 'new'
+    return result(review(l, action, style), 'Awaiting confirmation', 'review')
   }
   const retry = () => {
     delete s.proposal
     if (++s.uncertain >= 3) return handoff('Needs clarification')
-    return result(
-      say(
-        l,
-        'I can help with this delivery. Would you like another attempt, an address change, online payment, a return or a person?',
-        'Main delivery mein madad kar sakta hoon. Dobara delivery, address change, online payment, return ya team se baat?',
-        'मैं डिलीवरी में मदद कर सकता हूँ। दोबारा डिलीवरी, पता बदलना, ऑनलाइन भुगतान, वापसी या किसी से बात करना चाहेंगे?',
-        'டெலிவரிக்கு உதவ முடியும். மீண்டும் வரவா, முகவரி மாற்றமா, ஆன்லைன் கட்டணமா, திருப்பி அனுப்பவா அல்லது உதவியாளர் வேண்டுமா?',
-      ),
-      'Clarification requested',
-    )
+    return result(questionFor(info, s, s.uncertain > 1), 'Clarification requested')
+  }
+  const respond = (move: Exclude<Move, 'request'>) => {
+    delete s.proposal
+    s.uncertain = 0
+    // A recap is informational, even when the previous request was complete.
+    if (move === 'repeat' && prior.proposal) move = 'status'
+    s.about = move
+    const calendar = move === 'dates' || move === 'slots'
+    if (calendar && !permitted(info.policy, 'reattempt'))
+      return handoff('Brand requires manual approval')
+    if (move === 'payment_info' && !permitted(info.policy, 'payment-mode'))
+      return handoff('Brand requires manual approval')
+    if (calendar) {
+      s.focus = 'delivery'
+      if (move === 'dates') delete s.date
+      if (move === 'slots') delete s.slot
+    }
+    const event =
+      move === 'dates'
+        ? 'Date choices'
+        : move === 'slots'
+          ? 'Time choices'
+          : move === 'pause'
+            ? 'Customer needs time'
+            : move === 'greeting' || move === 'thanks'
+              ? 'Customer acknowledged'
+              : 'Question answered'
+    const generated =
+      ai?.observation.move === move && !ai.observation.ambiguous
+        ? ai.observation.question
+        : undefined
+    const reply = answer(move, info, s, now, generated)
+    if (generated && reply.endsWith(generated)) interpretation = 'Follow-up phrased'
+    return result(reply, event)
   }
   if (isOptOut(t)) return stopped(s)
   if (!info.policy.languages.includes(l)) {
@@ -220,7 +288,8 @@ export async function decide(
       'Private details removed',
     )
   }
-  if (abuse(t)) {
+  const request = requestText(t)
+  if (abuse(t) && !/^is this a scam[?.! ]*$/i.test(request)) {
     delete s.proposal
     return result(
       say(
@@ -303,8 +372,14 @@ export async function decide(
   ) {
     if (s.proposal) return propose(s.proposal)
     if (s.field && s.focus === 'address') return result(askField(l, s.field), 'Language changed')
-    if (s.focus === 'delivery')
-      return result(s.date ? askSlot(l) : askDay(l, now), 'Language changed')
+    if (s.focus === 'delivery') {
+      const reply = result(
+        s.date ? askSlot(l, s.date) : askDay(l, now, undefined, s.slot),
+        'Language changed',
+      )
+      s.offered = s.date ? { kind: 'slot' } : { kind: 'day', days: availableDates(now) }
+      return reply
+    }
     if (prior.turns === 0) return result(opening(info, l), 'Language changed')
     return result(
       say(
@@ -318,9 +393,8 @@ export async function decide(
     )
   }
   delete s.proposal
-  const direct = interests(form ? 'address' : t)
-  const label = location && !direct.refuse && !direct.disputed
-  const intent = label ? { ...interests(location.request), address: true } : direct
+  // The language layer interprets eligible turns before routing or business
+  // rules. Addresses, sensitive data and direct yes/no stay local.
   const context =
     s.focus ??
     (info.reason === 'ADDRESS_ISSUE'
@@ -328,35 +402,79 @@ export async function decide(
       : info.reason === 'COD_NOT_READY'
         ? 'prepaid'
         : info.reason === 'CUSTOMER_REFUSED'
-          ? 'unknown'
+          ? 'return'
           : 'delivery')
-  const scheduling =
-    !form &&
-    !label &&
-    !intent.address &&
-    !s.field &&
-    (context === 'delivery' || intent.reattempt || (context !== 'address' && mentionsWindow(t)))
-  const time = readTime(form ? '' : label ? location.request : t, now, scheduling)
-  const timeSignal =
-    !time.held &&
-    Boolean(
-      time.date.value ||
-      time.implicit ||
-      time.slot.value ||
-      time.date.denied ||
-      time.slot.denied ||
-      time.date.conflict ||
-      time.slot.conflict ||
-      time.invalid ||
-      time.unsupported ||
-      time.exact,
+  const reading =
+    form || location || yes || no ? {} : await listen(t, request, l, context, prior, tools)
+  ai = reading.ai
+  const hint = ai?.observation
+  const responseLanguage = replyLanguage(t, l, hint)
+  if (info.policy.languages.includes(responseLanguage)) s.lang = l = responseLanguage
+  const attitude = attitudeOf(t, hint)
+  prefix = leadIn(l, info.policy.tone, attitude, disputesReport(t))
+  if (
+    yes &&
+    prior.about === 'status' &&
+    prior.focus === 'delivery' &&
+    s.date &&
+    s.slot &&
+    allowedDate(s.date, now)
+  )
+    return propose(booking(s.date, s.slot))
+  const checked = checkReading(reading, {
+    text: t,
+    request,
+    context,
+    prior,
+    now,
+    form: Boolean(form),
+    location,
+    yes,
+    no,
+    attitude,
+    usesTone: Boolean(prefix),
+  })
+  const {
+    plan,
+    combined,
+    time,
+    timeSignal,
+    implicitTime,
+    intent,
+    inferredTask,
+    shouldReadAddress,
+  } = checked
+  interpretation = checked.interpretation
+  if (combined) prefix += orderIdentity(info, l) + '\n'
+  else if (plan) {
+    if (plan.source === 'model') interpretation = 'Question interpreted'
+    else if (hint) interpretation = hint.ambiguous ? 'Model uncertain' : 'Different interpretation'
+    if (
+      plan.move === 'slots' &&
+      time.date.value &&
+      !time.held &&
+      !time.slot.value &&
+      allowedDate(time.date.value, now)
     )
-  const looksAddress =
-    intent.address || /(?:\b\d{5,6}\b|\bnear\b|\b[a-z]-\d+|के पास|அருகில்)/iu.test(t)
-  if (time.held && !looksAddress && !intent.prepaid && !intent.refuse) {
+      s.date = time.date.value
+    return respond(plan.move)
+  }
+  // Unknown address questions are never stored as a street or landmark.
+  if (
+    shouldReadAddress &&
+    !form &&
+    !checked.label &&
+    /[?？]/u.test(t) &&
+    !/\d/.test(t) &&
+    !intent.prepaid &&
+    !intent.refuse
+  )
+    return respond(s.field === 'landmark' ? 'landmark_help' : 'address_help')
+  if (time.held && !checked.looksAddress && !intent.prepaid && !intent.refuse) {
     delete s.date
     delete s.slot
     s.focus = 'delivery'
+    if (hint) interpretation = 'Model uncertain'
     if (!permitted(info.policy, 'reattempt')) return handoff('Availability needs review')
     return result(
       say(
@@ -369,88 +487,26 @@ export async function decide(
       'Availability unclear',
     )
   }
-  const shouldReadAddress =
-    looksAddress ||
-    (!timeSignal &&
-      !intent.refuse &&
-      !intent.prepaid &&
-      !intent.disputed &&
-      !intent.wanted &&
-      context === 'address' &&
-      !yes &&
-      !no)
-  if (!shouldReadAddress && !yes && !no && tools.analyze) {
-    const input = modelInput(
-      time.calendar?.words ?? t,
-      l,
-      scheduling && timeSignal ? 'delivery' : context,
-    )
-    if (input && time.calendar) input.dayOffset = time.calendar.dayOffset
-    if (input) {
-      ai = await tools.analyze(input).catch(() => undefined)
-      if (!ai) interpretation = 'Local fallback'
-    }
+  if (inferredTask === 'dispute' && !intent.disputed && /[?？]/u.test(t)) {
+    interpretation = 'Question interpreted'
+    return respond('order_info')
   }
-  // A model suggestion can disambiguate intent, but never supply ungrounded
-  // dates, override a direct request or create consent for an additional action.
-  const hint = ai?.observation
-  const explicit =
-    timeSignal ||
-    intent.prepaid ||
-    intent.cod ||
-    intent.refuse ||
-    intent.wanted ||
-    intent.disputed ||
-    shouldReadAddress ||
-    yes ||
-    no
-  const guess = !explicit && hint && !hint.ambiguous ? hint.goal : undefined
-  const requestedDay = time.date.value ?? (time.implicit ? s.date : undefined)
-  const differentDay =
-    requestedDay && hint?.day != null && businessDate(now, hint.day) !== requestedDay
-  // Record the *kind* of model intervention for handover. A mismatched
-  // suggestion never replaces the customer's extracted selection.
-  if (hint) {
-    const primary = intent.refuse
-      ? 'return'
-      : intent.prepaid
-        ? 'prepaid'
-        : intent.disputed && !intent.wanted && !intent.family
-          ? 'dispute'
-          : 'delivery'
-    const disagrees =
-      primary !== hint.goal ||
-      differentDay ||
-      (time.slot.value && hint.slot && time.slot.value !== hint.slot)
-    interpretation =
-      hint.ambiguous || hint.goal === 'unsure'
-        ? 'Model uncertain'
-        : !explicit
-          ? 'Intent suggested'
-          : disagrees
-            ? 'Different interpretation'
-            : 'Independent check'
-  }
-  // "After work" can invite a suggested window, never an automatic booking.
-  // An unclear suggestion must not silently retain an earlier slot.
+  // The model can recognise a topic in a follow-up without any new instruction.
+  // Never revive a stale draft from that topic. A status check can lead to
+  // a new review, but no answer to it can execute the prior operation.
   if (
-    time.implicit &&
-    !time.slot.value &&
-    !time.slot.denied &&
-    !time.slot.conflict &&
-    !time.exact &&
-    !time.unsupported &&
-    !time.invalid &&
-    !time.date.conflict
+    prior.proposal &&
+    !checked.explicit &&
+    !implicitTime &&
+    inferredTask !== 'operator' &&
+    inferredTask !== 'unrelated'
   ) {
-    delete s.slot
-    if (hint?.goal === 'delivery' && !hint.ambiguous && hint.slot && !differentDay) {
-      time.slot.value = hint.slot
-      interpretation = 'Time suggested'
-    }
+    if (hint) interpretation = 'Model uncertain'
+    return respond('status')
   }
+  if (checked.revisitSlot) delete s.slot
   if (
-    (intent.disputed || (guess === 'dispute' && !timeSignal)) &&
+    (intent.disputed || (inferredTask === 'dispute' && !timeSignal)) &&
     !(intent.family && timeSignal) &&
     !intent.refuse &&
     !intent.wanted
@@ -481,7 +537,7 @@ export async function decide(
   if (
     (intent.refuse && !intent.negativeReturn) ||
     (no && !prior.focus && info.reason === 'CUSTOMER_REFUSED') ||
-    (guess === 'return' &&
+    (inferredTask === 'return' &&
       !intent.negativeReturn &&
       !intent.wanted &&
       !intent.cod &&
@@ -511,21 +567,23 @@ export async function decide(
     s.queue = s.queue.filter((x) => x !== 'prepaid')
     if (s.focus === 'prepaid') s.focus = undefined
   }
-  const addressSignal = shouldReadAddress || (!timeSignal && !intent.prepaid && guess === 'address')
+  const addressSignal =
+    shouldReadAddress || (!timeSignal && !intent.prepaid && inferredTask === 'address')
   const paySignal =
     intent.prepaid ||
-    (!intent.cod && guess === 'prepaid') ||
+    (!intent.cod && inferredTask === 'prepaid') ||
     (yes && info.reason === 'COD_NOT_READY' && !s.focus)
   const deliverySignal =
     timeSignal ||
+    implicitTime ||
     intent.reattempt ||
     (intent.wanted && !paySignal && !addressSignal) ||
     intent.cod ||
-    guess === 'delivery' ||
+    inferredTask === 'delivery' ||
     (yes && !s.focus && info.reason !== 'COD_NOT_READY' && info.reason !== 'ADDRESS_ISSUE')
-  if (guess === 'operator' && !timeSignal && !addressSignal && !paySignal)
+  if (inferredTask === 'operator' && !timeSignal && !addressSignal && !paySignal)
     return handoff('Customer needs an operator')
-  if (guess === 'unrelated' && !timeSignal && !addressSignal && !paySignal) return retry()
+  if (inferredTask === 'unrelated' && !timeSignal && !addressSignal && !paySignal) return retry()
   const goals: Goal[] = []
   if (addressSignal) goals.push('address')
   if (paySignal) goals.push('prepaid')
@@ -554,7 +612,7 @@ export async function decide(
   if (!permitted(info.policy, kinds[s.focus])) return handoff('Brand requires manual approval')
   if (goals.length === 0 && !yes && !no && !s.field) return retry()
   if (no) return retry()
-  if (timeSignal || s.focus === 'delivery') {
+  if (timeSignal || implicitTime || s.focus === 'delivery') {
     if (time.date.value) s.date = time.date.value
     if (time.slot.value) s.slot = time.slot.value
     if (!time.date.value && time.date.denied === s.date) delete s.date
@@ -568,7 +626,10 @@ export async function decide(
     const issue = s.date ? dateIssue(s.date, now) : time.invalid ? 'range' : undefined
     if (!s.date || issue) {
       delete s.date
-      return result(askDay(l, now, issue, s.slot), issue ? 'Invalid date' : 'Date needed')
+      return result(
+        askDay(l, now, issue, s.slot, prior.offered?.kind === 'day' && !issue),
+        issue ? 'Invalid date' : 'Date needed',
+      )
     }
     if (!s.slot) {
       const detail =
@@ -581,7 +642,11 @@ export async function decide(
               'குறிப்பிட்ட மணிக்கு உறுதி தர முடியாது. ',
             )
           : ''
-      return result(detail + askSlot(l), 'Slot needed')
+      return result(
+        detail +
+          askSlot(l, s.date, prior.offered?.kind === 'slot' && !time.exact && !time.unsupported),
+        'Slot needed',
+      )
     }
     return propose(booking(s.date, s.slot))
   }
@@ -619,7 +684,7 @@ export async function decide(
     }
   }
   s.field = missingAddress(s.address)
-  if (s.field) return result(askField(l, s.field), 'Address detail needed')
+  if (s.field) return result(askField(l, s.field, s.field === prior.field), 'Address detail needed')
   const { line1, city, landmark, pincode } = s.address as Address
   return propose({ kind: 'address', payload: { line1, city, landmark, pincode } })
 }

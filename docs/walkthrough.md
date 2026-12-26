@@ -15,7 +15,7 @@ The supplied 2,000 failures include 757 unreachable customers, 462 address issue
 | Choice | Why it fits the pilot |
 |---|---|
 | A web chat and desk | A judge can play both sides with a browser. No real customer receives a message. |
-| Private model service | Local code validates consent, addresses and dates. The model can help interpret an unclear request. |
+| Private model service | Local code validates consent, addresses and dates. The model interprets eligible turns before the app checks the proposed change. |
 | Polling and receipts | The client reports dropped webhooks and lost replies. Reconciliation matters more than extra channels. |
 | Scope boundary | No real payments, voice calls, predictive scoring or unauthorised cancellation. |
 
@@ -58,22 +58,21 @@ If a change is pending, leave the original operation alone. Show **Unverified wr
 
 **08–13 min · Code and privacy**
 
-Start at the two POST routes in [server/index.ts](../server/index.ts). A start request looks up the requested AWB with the supplied sandbox key. A message request identifies a single conversation. Browser turns and evaluator turns share [server/service.ts](../server/service.ts).
+Open [a new rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1). Choose **Unreachable** in English. For each message, explain what the customer meant, what the program knows and whether the courier changed anything.
 
-| Open this file | Explain this decision |
+| Customer says | Follow the decision |
 |---|---|
-| [db/intake.ts](../server/db/intake.ts) | Scope data by credential. Deduplicate the external failure ID. A simultaneous new failure on the same AWB pauses old consent. |
-| [db/conversations.ts](../server/db/conversations.ts) | Claim the turn with a version and lease. A takeover or STOP during inference makes an old answer ineligible to commit. |
-| [agent/engine.ts](../server/agent/engine.ts) | Amend the draft, check scope and consent, and keep independent requests in order. Confirm every change separately. |
-| [agent/understand.ts](../server/agent/understand.ts) | Detect requests for a person, money, abuse and opt-out locally. Remove identifiers and bypass the model for address details. |
-| [agent/mcp.ts](../server/agent/mcp.ts) and [mcp/index.ts](../mcp/index.ts) | The internal MCP connection exposes only one interpretation tool. A browser never receives a TMS key or Groq credential. |
-| [mcp/models.ts](../mcp/models.ts) | Try Gemma, then Qwen on failure. Validate the structured answer. A suggestion has no authority to book a visit. |
+| “Which store sent this?” | [The private tool](../mcp/index.ts) can return `order_info`. [The app](../server/agent/answers.ts) looks up the actual brand and masks the tracking number. |
+| An available date, then “Once my shift ends” | [listen](../server/agent/interpretation.ts) sends approved words with the previous question. [Gemma or Qwen](../mcp/models.ts) can suggest evening with the words that support it. |
+| “Is it booked yet?” | This asks about the draft. [The coordinator](../server/agent/engine.ts) answers and removes the old approval. No visit has been booked. |
+| “Actually, after lunch” | [The planner](../server/agent/planner.ts) checks the new time and preserves the date. Read the afternoon proposal aloud. |
+| “Yes” | Check permission and date again. [The database](../server/db/conversations.ts) stores one approved operation. Compare the timeline with the receipt. |
 
-## Show the distinction in one sentence
+## What if the AI is wrong?
 
-“I am home now. Can the driver come back?” can produce a suggested delivery goal. It still lacks a date. The assistant asks for one. A customer's address stays on the application side even when the same turn contains another goal.
+“Evening is a suggestion. Someone may work nights. They can correct it before confirming. The model can’t approve the change, read a shipment or contact the courier.”
 
-Open **Agent lab → Compare models**. In 24 invented intent examples Gemma matched 23 and Qwen matched 24. Gemma was unsure about a Tamil request for a person. The local handoff rule also checks that phrase. This is a small diagnostic, separate from the 300-scenario test.
+The [two evaluation endpoints](../server/index.ts) and browser use [the same coordinator](../server/service.ts). STOP, sensitive fields and explicit approvals stay local. If both providers fail, local logic can still handle common messages or ask for clarification. [Compare the same examples with and without a model](verification.md#version-13-dialogue-checks).
 
 <!-- page -->
 

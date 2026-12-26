@@ -1,6 +1,6 @@
 # What was tested
 
-[Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51939651027) · [Deployment guide](deployment.md)
+[Current dialogue checks](#version-13-dialogue-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51939651027) · [Deployment guide](deployment.md)
 
 ## Version 1.2.0 on the replacement sandbox
 
@@ -169,3 +169,38 @@ npm run report -- "$RESULTS_DIR/hosted.json" "$(git rev-parse --short HEAD)"
 ```
 
 [The importer](../evaluation/report.ts) validates the report shape and counts and stores only scenario numbers, safe outcome codes, event labels and aggregate measurements. The desk shows the three most recent runs. Opening a trace plays back these recorded stages without sending more requests to either model or TMS.
+
+## Version 1.3 dialogue checks
+
+The question was whether a model improves the **next turn** when someone asks about a parcel, interrupts a review or describes a time indirectly. The pilot alone cannot settle this. It contains repeated wording and we used it while developing the product.
+
+| Exercise | With local logic only | With hosted interpretation | What was checked |
+|---|---:|---:|---|
+| [Pilot replay](../evaluation/run.ts) | 300 / 300 | 300 / 300 | Expected outcome, phase, consent and relevant payload fields. There are 130 distinct sequences, including silence. Both runs use a simulated courier and a fixed Monday. |
+| [44 development examples](../evaluation/dialogue.ts) | 13 / 44 | 44 / 44 | Same case, clock, customer text and previous question in both runs. 40 successful Gemma calls, 2 Qwen and 2 turns kept local. |
+| 24 more examples, first use | 5 / 24 | 22 / 24 | The two assisted misses were a hypothetical return and a short Hinglish pause. |
+| The same 24 after fixes | 6 / 24 | 24 / 24 | 22 Gemma and 2 Qwen responses. The examples now serve as regression checks. |
+
+The paired checks use expected language, dialogue events, case fields or required parts of an answer. They also check for unintended actions. No message in the 68 paired cases should start a write. None did. The local run uses the same engine with inference disabled. A passing test can mean the assistant asked for clarification. These are authored examples, with no blind human rating of tone. Results can vary with model versions or timeouts.
+
+**A failure the pilot caught.** In an intermediate build, assisted replay reached 278/300. All 22 misses treated polite requests for prepaid as questions about the process. The [planner](../server/agent/planner.ts) now distinguishes a choice of payment method from questions about its safety or consequences. Both still require separate approval before any switch. On the release replay, 152 Gemma responses and one Qwen response were usable. One request fell back to local logic. Estimated usage for the successful replies was ₹1.1953 under the rate assumptions above. This is a test estimate, separate from the cost per recovery shown in the demo.
+
+### Live checks with fictional shipments
+
+- [Browser](../tests/browser/desk.spec.ts) — Opened a new guest chat, checked the masked reference, chose an eligible day, asked for delivery after a shift, interrupted the review, sent an out-of-context “yes”, changed the slot to afternoon and confirmed. The desk showed model activity and one afternoon receipt. One browser attempt hit a connection reset on initial navigation. Both the entry and full interaction passed on a fresh connection.
+- [Judge API](../scripts/conversation-smoke.ts) — Tested each of the five failure reasons in English, Hinglish, Hindi and Tamil. On the release run 18/20 finished together. The English address and Hinglish unreachable checks stopped with transport errors. Both passed individually on new shipments. Across all 20 combinations, direct reads showed no change before approval and exactly one expected update after repeating the approval. The two interrupted requests were excluded from this count.
+- **Prepaid preference** — Four additional shipments, one per language. A payment question and “yes” left no payment change. A subsequent request for online payment followed by two approvals left a single `PAYMENT_LINK_SENT` event and `PREPAID_PENDING` in each shipment. The courier never reported a completed payment.
+- **Local checks** — 822 unit tests, 35 PostgreSQL integration checks and 25 Chromium rehearsal checks passed. The hosted-model browser check is opt-in and runs against the deployment separately.
+
+### Reproduce the language checks
+
+Only use the private provider variables described [above](#reproducing-the-checks) on your own deployment. The comparison commands spend inference quota but do not create shipments. The last two commands use public endpoints and create synthetic shipments in the live sandbox.
+
+```sh
+npm run compare:dialogue
+npm run compare:dialogue -- --additional
+npm run smoke:dialogue -- "$RESCUE_URL"
+RESCUE_AI_TEST=1 SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g "hosted models answer"
+```
+
+To repeat only an interrupted scenario on a **new** shipment, append its language and reason, for example `npm run smoke:dialogue -- "$RESCUE_URL" en/ADDRESS_ISSUE`. Never resubmit the old message just because the reply went missing. A turn and an idempotent courier write have different retry semantics.

@@ -76,7 +76,7 @@ export function normalize(value: string) {
     .trim()
 }
 const relative =
-  /\b(day\s+after(?:\s+(?:tomorrow|tom+o?r+ow|tmrw|tom))?(?!\s+(?:that|next|delivery))|parso+n?|parson|parsu|narso|aaj|aj|today|this(?= (?:morning|afternoon|evening|noon)\b)|kal|tom+o+r*ow|tomm?or+o?w|tom+|tmr+w?|tmrw|2moro|tomo|innaiku|iniku|naala?ikk?u|naalai marunaal|naalai|nalai|naalaiki|naaliki|naliku|indru|marunaal|(?:in|after) (?:one|two|three|four|five|[0-9]+) days?)\b|नरसों|परसों?|परसो|कल|आज|नरसो|நாளை\s*மறுநாள்|நாளைக்கு மிக அடுத்த நாள்|நாளைக்கு|நாளை|இன்று|இன்னைக்கு|மறுநாள்/giu
+  /\b(day\s+after(?:\s+(?:tomorrow|tom+o?r+ow|tmrw|tom))?(?!\s+(?:that|next|delivery))|parso+n?|parson|parsu|narso|aaj|aj|today|this(?= (?:morning|afternoon|evening|noon)\b)|kal|tom+o+r*ow|tomm?or+o?w|tom+|tmr+w?|tmrw|tmro|tmrro|2moro|tomo|innaiku|iniku|naala?ikk?u|naalai marunaal|naalai|nalai|naalaiki|naaliki|naliku|indru|marunaal|(?:in|after) (?:one|two|three|four|five|[0-9]+) days?)\b|नरसों|परसों?|परसो|कल|आज|नरसो|நாளை\s*மறுநாள்|நாளைக்கு மிக அடுத்த நாள்|நாளைக்கு|நாளை|இன்று|இன்னைக்கு|மறுநாள்/giu
 const dayNames = [
   /\b(sun(day)?|ravivaar|ravivar|itwar)\b|रविवार|ஞாயிறு/,
   /\b(mon(day)?|somvaar|somvar)\b|सोमवार|திங்கள்/,
@@ -87,7 +87,7 @@ const dayNames = [
   /\b(sat(urday)?|shanivar|shaniwar)\b|शनिवार|சனி/,
 ]
 const timeWords =
-  /\b(morn(?:ing)?|sub+a+h?|subha|savere|savera|kaalai|kalai|kaalaila|kalaile|kaalail[aey]|afternoon|after\s?noon|noon|dopah?ar|dupah?ar|dopeh[ae]r|dopher|dupehar|dopaher|madhiya?m|mathiya?m|evening|eve|evng|sha+m|sa+m|saanjh|ma+lai|saayanthiram|sayangalam)\b|सुबह|सवेरे|दोपहर|शाम|காலை|மதியம்|பிற்பகல்|மாலை|சாயங்காலம்/giu
+  /\b(morn(?:ing|in)?|mrng|sub+a+h?|subha|savere|savera|kaalai|kalai|kaalaila|kalaile|kaalail[aey]|afternoon|aftn|aftrnoon|after\s?noon|noon|dopah?ar|dupah?ar|dopeh[ae]r|dopher|dupehar|dopaher|madhiya?m|mathiya?m|evening|eve|evng|sha+m|sa+m|saanjh|ma+lai|saayanthiram|sayangalam)\b|सुबह|सवेरे|दोपहर|शाम|காலை|மதியம்|பிற்பகல்|மாலை|சாயங்காலம்/giu
 type Choice<T> = { value?: T; conflict?: boolean; denied?: T }
 const alternative = /\b(or|ya|either|aur|and)\b|या |அல்லது|மற்றும்/i
 function choose<T>(text: string, matches: { at: number; end: number; value: T }[]): Choice<T> {
@@ -185,7 +185,10 @@ const calendarWords = new Set(
   ko karo aana bhej ya nahi hi ka mein chalega aao kar dena dijiye
   दिन को कृपया की में भेजो दो या तारीख आना आओ भेजिए ठीक है
   அன்று ஆம் தேதி வரவும் அல்லது வர முடியுமா வாங்க சரி
-  after before office school breakfast lunch dinner ke baad se pehle`
+  after before office school breakfast lunch dinner ke baad se pehle
+  after my off shift when once finish finishes done hours class classes end ends back get from
+  late early by around sunset sunrise dark teatime tea time lunchtime post workday kaam duty khatam
+  काम के बाद ड्यूटी खत्म चाय பள்ளி வேலை முடிந்து பிறகு`
     .trim()
     .split(/\s+/u),
 )
@@ -202,7 +205,10 @@ const exactTime =
 const calendarNumber = /\d{1,2}/gu
 function compactCalendar(text: string) {
   if (/\bno\.?\s*\d/u.test(text)) return false
-  const rest = text.replace(timeWords, ' ').replace(periodCue, ' ')
+  const rest = text
+    .replace(timeWords, ' ')
+    .replace(periodCue, ' ')
+    .replace(/\bi'?m\b/gu, 'i am')
   if (
     /[^\p{L}\p{M}\d\s,!?।.]/u.test(rest) ||
     /(?:\d[.]\d|[\p{L}\p{M}]\d|\d[\p{L}\p{M}]|\d{3})/u.test(rest)
@@ -274,9 +280,9 @@ export function readTime(raw: string, now: number, scheduling = false) {
     }
   }
   for (const m of text.matchAll(timeWords)) {
-    const value: Slot = /^(morn|sub|sav|k[a]+l|सुबह|सवेरे|காலை)/.test(m[0])
+    const value: Slot = /^(morn|mrng|sub|sav|k[a]+l|सुबह|सवेरे|காலை)/.test(m[0])
       ? 'morning'
-      : /^(after|noon|d[ou]|m[ae][dt]|दोपहर|மதியம்|பிற்பகல்)/.test(m[0])
+      : /^(aft|noon|d[ou]|m[ae][dt]|दोपहर|மதியம்|பிற்பகல்)/.test(m[0])
         ? 'afternoon'
         : 'evening'
     times.push({ at: m.index, end: m.index + m[0].length, value })

@@ -1,7 +1,7 @@
 // Manual, synthetic-only end-to-end check. Never use a real customer key here.
 import { strict as assert } from 'node:assert'
 import { TmsClient } from '../server/tms/client'
-import { fixture } from './sandbox-fixture'
+import { fixture, standaloneReserve } from './sandbox-fixture'
 import { allowedDate, businessDate, displayDate } from '../server/agent/time'
 import type { Ndr, Shipment } from '../server/tms/types'
 
@@ -38,7 +38,7 @@ type Turn = { messages: { text: string }[] }
 // within a tenant, so run STOP last, then check the response to another turn.
 async function otherOutcomes(base: string) {
   const key = await fixture({ path: 'tenants', data: { name: 'RescueOS multilingual smoke' } })
-  const tms = new TmsClient(key, { reserve: async () => 0 })
+  const tms = new TmsClient(key, { reserve: standaloneReserve() })
   async function open(language: string, reason: Ndr['reason_code'], script: RegExp) {
     const awb = await createCase(key, language, reason)
     const r = await json<Turn & { conversation_id: string }>(base, { awb, tms_api_key: key })
@@ -143,8 +143,8 @@ async function main() {
   assert(early.messages[0]?.text.includes('subah'), 'First proposal')
   const correction = await reply('Nahi, shaam ko')
   assert(correction.messages[0]?.text.includes('shaam'), 'Correction')
-  // A single test run issues fewer than 30 calls with this fresh key.
-  const tms = new TmsClient(api_key, { reserve: async () => 0 })
+  const reserve = standaloneReserve()
+  const tms = new TmsClient(api_key, { reserve })
   assert(!(await tms.shipment(awb)).next_attempt, 'Premature write')
   const accepted = await reply('Haan sahi hai')
   assert(accepted.messages[0]?.text.includes('shaam'), 'Missing confirmation')
@@ -166,7 +166,7 @@ async function main() {
   let dropped = false,
     writes = 0
   const lossy = new TmsClient(api_key, {
-    reserve: async () => 0,
+    reserve,
     send: async (path, init) => {
       const response = await fetch(path, init)
       if (init?.method === 'POST' && response.ok) {
