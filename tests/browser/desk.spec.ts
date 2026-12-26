@@ -1049,3 +1049,29 @@ test.describe('Synthetic sandbox writes', () => {
     await expect(proof).toContainText('1 entry')
   })
 })
+
+test('retries a stalled opening read without starting a rescue', async ({ page }) => {
+  let reads = 0,
+    starts = 0
+  let resume!: () => void
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/desk/try')) starts++
+  })
+  await page.route('**/api/desk/profile', async (route) => {
+    if (++reads === 1) {
+      await hold
+      await route.abort().catch(() => {})
+    } else await route.continue()
+  })
+  try {
+    await page.goto('/')
+    await expect(page.locator('.stat')).toHaveCount(4)
+    expect(reads).toBe(2)
+    expect(starts).toBe(0)
+  } finally {
+    resume()
+  }
+})

@@ -59,6 +59,13 @@ export async function request<T>(
   previous?: T,
 ): Promise<T> {
   const tag = (previous as { etag?: string } | undefined)?.etag
+  // A slow initial desk read can be retried safely. Keep the longer
+  // verification deadline for messages and writes, which must not be replayed.
+  const opening =
+    data === undefined &&
+    !previous &&
+    (path === '/desk/profile' || path.split('?')[0] === '/desk/overview')
+  const deadline = AbortSignal.timeout(opening ? 6000 : 85000)
   const r = await fetch('/api' + path, {
     method: data === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
@@ -68,12 +75,12 @@ export async function request<T>(
         ? { Accept: 'application/json', ...(tag ? { 'If-None-Match': tag } : {}) }
         : { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: data === undefined ? undefined : JSON.stringify(data),
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(85000)])
-      : AbortSignal.timeout(85000),
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
   })
   if (r.status === 304 && tag && previous) return previous
   const json = await r.json().catch(() => null)
+  // A stalled response body can time out after its 200 headers arrived.
+  if (deadline.aborted) throw deadline.reason
   if (!r.ok || !json) {
     const seconds = Number(r.headers.get('Retry-After'))
     throw new RequestError(
