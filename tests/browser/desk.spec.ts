@@ -43,19 +43,23 @@ async function send(page: Page, value: string) {
   await expect(page.locator('.typing-bubble')).toHaveCount(0)
 }
 
-test('retries a missing lazy chunk once after a deployment', async ({ page }) => {
-  let failures = 0
-  await page.route(/\/assets\/Desk-[^/]+\.js$/, async (route) => {
-    if (!failures) {
-      failures++
-      await route.abort('failed')
-    } else await route.continue()
-  })
-  await page.goto('/')
-  await expect(page.locator('.stat')).toHaveCount(4)
-  expect(failures).toBe(1)
-  await accessibility(page)
-})
+test(
+  'retries a missing lazy chunk once after a deployment',
+  { tag: '@deployed' },
+  async ({ page }) => {
+    let failures = 0
+    await page.route(/\/assets\/Desk-[^/]+\.js$/, async (route) => {
+      if (!failures) {
+        failures++
+        await route.abort('failed')
+      } else await route.continue()
+    })
+    await page.goto('/')
+    await expect(page.locator('.stat')).toHaveCount(4)
+    expect(failures).toBe(1)
+    await accessibility(page)
+  },
+)
 
 test('brand, issue and status filter, shipment drawer, private role limits', async ({ page }) => {
   await page.goto('/')
@@ -140,43 +144,47 @@ test('brand previews respect default language, disabled actions, timers and rese
   await expect(page.locator('.preview-note')).toBeInViewport()
 })
 
-test('handset navigation, all 300 benchmark results and trace', async ({ page }) => {
-  await page.setViewportSize({ width: 370, height: 800 })
-  await page.goto('/')
-  await expect(page.locator('.stat')).toHaveCount(4)
-  await btn(page, 'Open navigation').click()
-  await page.getByRole('link', { name: 'Agent lab' }).click()
-  await expect(page.locator('.lab-table .pager')).toContainText('of 300')
-  const run = pick(page, 'Evaluation run')
-  await expect(run).toContainText('Hosted')
-  await page.getByRole('button', { name: 'Tamil · Address correction · 6 of 6 passed' }).click()
-  await expect(page.locator('.lab-table')).toBeFocused()
-  await expect(page.locator('.lab-table tbody tr')).toHaveCount(6)
-  await expect(pick(page, 'Outcome')).toContainText('Address correction')
-  await page.getByRole('button', { name: 'All scenarios · 300 of 300 passed' }).click()
-  await run.click()
-  await page
-    .getByRole('option', { name: /Offline/ })
-    .first()
-    .click()
-  await expect(page.locator('.report-meta')).toContainText('Offline engine, simulated TMS')
-  await expect(page.locator('.lab-table .pager')).toContainText('of 300')
-  await btn(page, 'Compare models').click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('23 / 24')
-  await expect(dialog).toContainText('24 / 24')
-  await expect(dialog).toContainText('மனிதர் உதவி வேண்டும்')
-  expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
-  await accessibility(page)
-  await btn(page, 'Close').click()
-  await choose(page, 'Language', 'Tamil')
-  await expect(page.locator('.lab-table .pager')).toContainText('of 49')
-  await page.locator('.lab-table tbody button').first().click()
-  await expect(page.getByRole('dialog')).toContainText('Tamil')
-  await expect(page.getByRole('dialog').locator('.journal li').first()).toBeVisible()
-  await btn(page, 'Close').click()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-})
+test(
+  'handset navigation, all 300 benchmark results and trace',
+  { tag: '@deployed' },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 370, height: 800 })
+    await page.goto('/')
+    await expect(page.locator('.stat')).toHaveCount(4)
+    await btn(page, 'Open navigation').click()
+    await page.getByRole('link', { name: 'Agent lab' }).click()
+    await expect(page.locator('.lab-table .pager')).toContainText('of 300')
+    const run = pick(page, 'Evaluation run')
+    await expect(run).toContainText('Hosted')
+    await page.getByRole('button', { name: 'Tamil · Address correction · 6 of 6 passed' }).click()
+    await expect(page.locator('.lab-table')).toBeFocused()
+    await expect(page.locator('.lab-table tbody tr')).toHaveCount(6)
+    await expect(pick(page, 'Outcome')).toContainText('Address correction')
+    await page.getByRole('button', { name: 'All scenarios · 300 of 300 passed' }).click()
+    await run.click()
+    await page
+      .getByRole('option', { name: /Offline/ })
+      .first()
+      .click()
+    await expect(page.locator('.report-meta')).toContainText('Offline engine, simulated TMS')
+    await expect(page.locator('.lab-table .pager')).toContainText('of 300')
+    await btn(page, 'Compare models').click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('23 / 24')
+    await expect(dialog).toContainText('24 / 24')
+    await expect(dialog).toContainText('மனிதர் உதவி வேண்டும்')
+    expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+    await accessibility(page)
+    await btn(page, 'Close').click()
+    await choose(page, 'Language', 'Tamil')
+    await expect(page.locator('.lab-table .pager')).toContainText('of 49')
+    await page.locator('.lab-table tbody button').first().click()
+    await expect(page.getByRole('dialog')).toContainText('Tamil')
+    await expect(page.getByRole('dialog').locator('.journal li').first()).toBeVisible()
+    await btn(page, 'Close').click()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  },
+)
 
 test('access errors stay inside the dialog and keep the last key out of storage', async ({
   page,
@@ -520,7 +528,7 @@ test('keyboard triage, shipment evidence and phone navigation share the same cas
 
 test.describe('Synthetic sandbox writes', () => {
   test.skip(
-    !process.env.SYNTHETIC_WRITES,
+    process.env.RESCUE_REHEARSAL !== '1' && process.env.SYNTHETIC_WRITES !== '1',
     'Set SYNTHETIC_WRITES=1 to use disposable sandbox cases.',
   )
 

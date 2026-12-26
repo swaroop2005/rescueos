@@ -86,7 +86,7 @@ npm run verify:scheduler -- "$RESCUE_URL"
 
 The smoke script creates disposable tenants. The browser suite expects a populated workspace with imported reports. The scheduler check needs an unclaimed case that has already passed through one reminder and a desk handoff. Follow the [report import steps](verification.md) before running these last two checks on a fresh site.
 
-The manual [GitHub workflow](../.github/workflows/verify.yml) builds, exercises the DB and, when `live` is selected, verifies the public deployment. A fork should replace the workflow's `RESCUE_URL` first. It uses a standard [GitHub-hosted runner for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and needs no deployment credentials. It neither deploys nor submits the entry.
+The manual [GitHub workflow](../.github/workflows/verify.yml) always builds and tests the database and browser locally, including synthetic writes to a disposable simulator. Selecting `live` adds public site checks, the cloud scheduler and a real sandbox tenant. A fork should replace the workflow's `RESCUE_URL` first. It uses a standard [GitHub-hosted runner for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and needs no deployment credentials. It neither deploys nor submits the entry.
 
 ## Capacity and recovery
 

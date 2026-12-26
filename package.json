@@ -23,7 +23,8 @@
     "scan": "node scripts/scan.mjs",
     "report": "tsx evaluation/report.ts",
     "e2e": "playwright test",
-    "test:db": "bash scripts/local-db.sh test"
+    "test:db": "bash scripts/local-db.sh test",
+    "test:ui": "RESCUE_REHEARSAL=1 playwright test"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^6.0.0",

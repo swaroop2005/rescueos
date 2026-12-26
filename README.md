@@ -111,6 +111,13 @@ npm run evaluate -- /path/to/sample_conversations.jsonl
 
 The [pilot pack](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip) stays outside this repository. Evaluation replays the 300 supplied scenarios against a simulated TMS and a recorded Monday. There are 130 distinct turn sequences including silence. The pack was inspected during design. Treat the score as an in-sample regression benchmark. Separate variation tests, live writes and a cloud runner check other failure modes.
 
+**Rehearse the interface offline.** Stop the development server to free port 5173. After the browser installation, this command tests the interface against a fresh local database and simulated TMS. It ignores `RESCUE_URL`. The ten write scenarios include a dropped response, operator takeover, a corrected appointment and STOP. The two checks that require deployed assets or imported benchmark results run separately on the public site.
+
+```sh
+npx playwright install chromium --only-shell
+npm run test:ui
+```
+
 **Live verification creates disposable synthetic shipments.** Run it only against your intended RescueOS deployment. The scheduler check needs a populated demo with at least one silent handoff.
 
 ```sh

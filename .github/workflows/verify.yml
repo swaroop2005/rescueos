@@ -33,14 +33,16 @@ jobs:
             sudo apt-get install -y postgresql postgresql-client
           fi
           npm run test:db
+      - name: Rehearse browser interactions with a local TMS
+        run: |
+          npx playwright install --with-deps chromium --only-shell
+          npm run test:ui
       - name: Check real scheduler tick and silent case handoff
         if: inputs.live
         run: npm run verify:scheduler -- "$RESCUE_URL"
-      - name: Desktop and phone browser checks
+      - name: Public desktop and phone checks
         if: inputs.live
-        run: |
-          npx playwright install --with-deps chromium --only-shell
-          npm run e2e
+        run: npm run e2e
       # Keep the upstream sandbox check separate and mandatory. Service outages
       # should leave useful browser and scheduler evidence in the same job.
       - name: Fresh tenant and lost-response smoke
