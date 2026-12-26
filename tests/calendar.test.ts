@@ -123,6 +123,26 @@ describe('choosing one of the offered days in a conversation', () => {
       expect(d.execute).toBeUndefined()
     },
   )
+  it.each(['COD_NOT_READY', 'CUSTOMER_REFUSED', 'FUTURE_DELIVERY_REQUESTED'] as const)(
+    'accepts a clear request for another delivery after %s',
+    async (reason) => {
+      const c = runChat(saturday, reason)
+      const d = await c.say('29 afternoon?')
+      expect(d.state.proposal).toMatchObject({
+        kind: 'reattempt',
+        payload: { date: '2026-12-29', slot: 'afternoon' },
+      })
+      expect(d.execute).toBeUndefined()
+    },
+  )
+  it.each(['COD_NOT_READY', 'CUSTOMER_REFUSED'] as const)(
+    'a bare number alone is not an appointment during %s',
+    async (reason) => {
+      const d = await runChat(saturday, reason).say('29')
+      expect(d.state.date).toBeUndefined()
+      expect(d.state.proposal).toBeUndefined()
+    },
+  )
   it('replaces a draft instead of approving the old day', async () => {
     const c = runChat()
     await c.say('Monday morning')
@@ -146,6 +166,7 @@ describe('choosing one of the offered days in a conversation', () => {
     '28,29 afternoon',
     '29 afternoon road',
     '29 afternoon or after work',
+    '29 morning after lunch',
     'not after lunch',
     'after lunch or before work',
     '29 after lunch नहीं',
@@ -281,11 +302,22 @@ describe('private interpretation of scheduling language', () => {
     const d = await c.say('after work, please')
     expect(d.state.date).toBe('2026-12-29')
     expect(d.state.proposal).toBeUndefined()
+    expect(d.interpretation).toBe('Different interpretation')
     const dayMissing = await runChat(saturday, info.reason, { day: 2, slot: 'evening' }).say(
       'After work please',
     )
     expect(dayMissing.state.date).toBeUndefined()
     expect(dayMissing.state.proposal).toBeUndefined()
+  })
+  it('records a model disagreement when a correction replaces a suggested window', async () => {
+    const c = runChat(saturday, info.reason, { slot: 'evening' })
+    expect((await c.say('29 after work?')).interpretation).toBe('Time suggested')
+    const update = await c.say('Actually, after lunch would be better.')
+    expect(update.interpretation).toBe('Different interpretation')
+    expect(update.state.proposal).toMatchObject({
+      payload: { date: '2026-12-29', slot: 'afternoon' },
+    })
+    expect(update.execute).toBeUndefined()
   })
   it('asks instead of accepting a speculative time from an uncertain model', async () => {
     const c = runChat(saturday, info.reason, { ambiguous: true })

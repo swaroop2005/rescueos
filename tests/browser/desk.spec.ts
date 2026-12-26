@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { availableDates } from '../../server/agent/time'
+import { availableDates, displayDate } from '../../server/agent/time'
 
 const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const pick = (page: Page, label: string) => page.getByRole('combobox', { name: label, exact: true })
@@ -920,5 +920,35 @@ test.describe('Synthetic sandbox writes', () => {
     await btn(page, 'Back to desk').click()
     await btn(page, 'Show case details').click()
     await expect(page.getByRole('dialog')).toContainText('Opted out')
+  })
+  test('free text keeps a time preference and reviews a short day before booking', async ({
+    page,
+  }) => {
+    await trial(page)
+    const last = page.locator('.customer-log .bubble p').last()
+    const chosen = availableDates(Date.now()).at(-1)!
+    const day = Number(chosen.slice(-2))
+    await send(page, '32nd December afternoon?')
+    await expect(last).toContainText('calendar')
+    await expect(last).toContainText('afternoon')
+    await expect(btn(page, 'Yes, confirm')).toHaveCount(0)
+    await send(page, `${day} afternoon?`)
+    await expect(last).toContainText(displayDate(chosen, 'en') + ' · afternoon (IST)')
+    await expect(btn(page, 'Yes, confirm')).toBeVisible()
+    await send(page, 'Actually, after work would be better')
+    // The local rehearsal has no provider. Live inference may suggest a
+    // window for review. Either way the old afternoon must not carry over.
+    await expect(last).toContainText(/Which slot works best|evening \(IST\)/)
+    await send(page, 'After lunch instead, please')
+    await expect(last).toContainText(displayDate(chosen, 'en') + ' · afternoon (IST)')
+    await expect(page.locator('.customer-end')).toHaveCount(0)
+    await btn(page, 'Yes, confirm').click()
+    await expect(page.locator('.customer-end')).toBeVisible({ timeout: 80000 })
+    await btn(page, 'Back to desk').click()
+    const proof = page.locator('.case-sidebar .proof')
+    await expect(proof).toHaveCount(1)
+    await expect(proof).toContainText(chosen + ' · afternoon IST')
+    await btn(page, 'View evidence').click()
+    await expect(proof).toContainText('1 entry')
   })
 })

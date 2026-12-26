@@ -3,7 +3,7 @@ import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/do
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
 import { mismatch, reconciliationMessage } from './reconciliation'
 import { acceptsProposal, isAffirmative } from './consent'
-import { allowedDate, businessDate, dateIssue, normalize, readTime } from './time'
+import { allowedDate, businessDate, dateIssue, mentionsWindow, normalize, readTime } from './time'
 import {
   opening,
   askDay,
@@ -331,7 +331,11 @@ export async function decide(
           ? 'unknown'
           : 'delivery')
   const scheduling =
-    !form && !label && !intent.address && !s.field && (context === 'delivery' || intent.reattempt)
+    !form &&
+    !label &&
+    !intent.address &&
+    !s.field &&
+    (context === 'delivery' || intent.reattempt || (context !== 'address' && mentionsWindow(t)))
   const time = readTime(form ? '' : label ? location.request : t, now, scheduling)
   const timeSignal =
     !time.held &&
@@ -376,7 +380,11 @@ export async function decide(
       !yes &&
       !no)
   if (!shouldReadAddress && !yes && !no && tools.analyze) {
-    const input = modelInput(time.calendar?.words ?? t, l, context)
+    const input = modelInput(
+      time.calendar?.words ?? t,
+      l,
+      scheduling && timeSignal ? 'delivery' : context,
+    )
     if (input && time.calendar) input.dayOffset = time.calendar.dayOffset
     if (input) {
       ai = await tools.analyze(input).catch(() => undefined)
@@ -397,6 +405,9 @@ export async function decide(
     yes ||
     no
   const guess = !explicit && hint && !hint.ambiguous ? hint.goal : undefined
+  const requestedDay = time.date.value ?? (time.implicit ? s.date : undefined)
+  const differentDay =
+    requestedDay && hint?.day != null && businessDate(now, hint.day) !== requestedDay
   // Record the *kind* of model intervention for handover. A mismatched
   // suggestion never replaces the customer's extracted selection.
   if (hint) {
@@ -409,7 +420,7 @@ export async function decide(
           : 'delivery'
     const disagrees =
       primary !== hint.goal ||
-      (time.date.value && hint.day != null && businessDate(now, hint.day) !== time.date.value) ||
+      differentDay ||
       (time.slot.value && hint.slot && time.slot.value !== hint.slot)
     interpretation =
       hint.ambiguous || hint.goal === 'unsure'
@@ -433,17 +444,10 @@ export async function decide(
     !time.date.conflict
   ) {
     delete s.slot
-    const requestedDay = time.date.value ?? s.date
-    if (
-      hint?.goal === 'delivery' &&
-      !hint.ambiguous &&
-      hint.slot &&
-      (!requestedDay || hint.day === null || businessDate(now, hint.day) === requestedDay) &&
-      (!time.afterLunch || hint.slot === 'afternoon')
-    ) {
+    if (hint?.goal === 'delivery' && !hint.ambiguous && hint.slot && !differentDay) {
       time.slot.value = hint.slot
       interpretation = 'Time suggested'
-    } else if (time.afterLunch) time.slot.value = 'afternoon'
+    }
   }
   if (
     (intent.disputed || (guess === 'dispute' && !timeSignal)) &&

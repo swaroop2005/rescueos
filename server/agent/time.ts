@@ -191,6 +191,9 @@ const calendarWords = new Set(
 )
 const periodCue =
   /\b(?:before|after) (?:work|office|school|breakfast|lunch|dinner)\b|\b(?:lunch|office|school|dinner) (?:ke baad|se pehle)\b|(?:खाने|लंच|काम) के बाद|(?:மதிய உணவுக்கு|வேலை முடிந்த) பிறகு/u
+export function mentionsWindow(text: string) {
+  return Boolean(text.match(timeWords)) || periodCue.test(text)
+}
 const lunchCue = /\bafter lunch\b|\blunch ke baad\b|लंच के बाद|மதிய உணவுக்கு பிறகு/u
 const indirectConflict =
   /\b(?:no|not|never|avoid|except|can't|cannot|don't|won't|unavailable|impossible|bad|busy|nahi|nahin|mat|or|ya)\b|या |नहीं|नही|मत |வேண்டாம்|முடியாது|அல்லது/u
@@ -307,9 +310,18 @@ export function readTime(raw: string, now: number, scheduling = false) {
     date.conflict = true
   }
   if (scheduling && !slot.value && slot.denied && date.value) slot.conflict = true
-  if (implicit && (indirectConflict.test(text) || periodCue.test(text.replace(periodCue, ' ')))) {
-    delete slot.value
-    slot.conflict = true
+  if (implicit) {
+    // “After lunch” already has a clear local interpretation. Make it
+    // visible to the disagreement check, even when the provider is offline.
+    const lunch = lunchCue.test(text)
+    if (
+      indirectConflict.test(text) ||
+      periodCue.test(text.replace(periodCue, ' ')) ||
+      (lunch && slot.value && slot.value !== 'afternoon')
+    ) {
+      delete slot.value
+      slot.conflict = true
+    } else if (lunch && !slot.denied && !slot.conflict && !exact) slot.value = 'afternoon'
   }
   const invalid =
     /\b(yesterday|next (?:week|month)|next weekend|last (?:week|night)|week after|ag(le|la) hafte)\b|पिछले|अगले हफ्ते|நேற்று|அடுத்த வார/.test(
@@ -362,6 +374,5 @@ export function readTime(raw: string, now: number, scheduling = false) {
     withoutDates,
     calendar,
     implicit,
-    afterLunch: implicit && lunchCue.test(text),
   }
 }
