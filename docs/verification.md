@@ -1,10 +1,38 @@
 # What was tested
 
-[Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51904110629) · [Deployment guide](deployment.md)
+[Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51939651027) · [Deployment guide](deployment.md)
 
-## Release checks
+## Version 1.2.0 on the replacement sandbox
 
-Version 1.1.1 uses the [name-first queue and on-demand transport status](design.md) deployed from [5c9142c](https://github.com/swaroop2005/rescueos/tree/5c9142c). The menu gives the last report check in India time. The header warns about delays or unverified updates. The [browser tests](../tests/browser/desk.spec.ts) use Linux browsers and emulated phone widths. No physical devices were involved.
+On 26 December 2026 the [signed-in brief](https://indiaaiopen.acciojob.com/aiopen/) pointed to a [different sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/). The supplied ZIP was byte-for-byte unchanged. The [deployed code](https://github.com/swaroop2005/rescueos/tree/5f4f695) binds each workspace to its transport host. Older conversations, approvals and API keys stay separate. The [migration guide](deployment.md#transport-host-change-on-26-december) describes the change.
+
+We checked the demo and the two public judge endpoints independently. The first deployment kept the old demo key. The desk briefly showed no reports while the separate evaluator checks succeeded. We replaced the key and verified 40 pages, 2,000 unique reports and one opening per report. Each guest sees fewer cases as other people claim their own private trials.
+
+| Check | Result |
+|---|---|
+| [Clean cloud run](https://github.com/swaroop2005/rescueos/actions/runs/51939651027) | 536 unit tests, 35 PostgreSQL integration tests and 23 local Chromium checks passed. The database tests include a stalled return, two throttled retries and a late response from the original worker. |
+| Public interface | 25 Chromium checks passed in two batches. The process stopped after 22 successes, so the last three were run separately. Firefox and WebKit each passed the 15 guest checks. Phone widths were simulated. The 10 interactive cases that change live sandbox state ran only in Chromium. |
+| Layout and readability | All five deployed views passed the overflow and overlap checks at 44 widths each. On the initial views axe reported no violations under the selected WCAG 2.0/2.1 A and AA tags. A separate check of the 59 text elements it left for contrast review found a minimum computed colour ratio of 4.78 to 1. These checks cover a subset of accessibility needs. |
+| Public API | Both [evaluation endpoints](../README.md#judge-contract) worked with new credentials. The [smoke test](../scripts/live-smoke.ts) verified a reattempt, a Tamil address change after rejecting an unserviceable PIN, a Hindi prepaid request, a confirmed return and STOP. A separate client test discarded a successful HTTP response and still found only one scheduled visit. |
+| Corrections in four languages | English, Hindi, Hinglish and Tamil each kept 29 December while changing morning to evening. A direct check found no change before approval. Repeating the approval left one evening booking per shipment. One Hinglish request needed a reconnect before approval. |
+| Separate approvals | On one shipment the customer requested an address change, prepaid switch and evening visit together. Each approval created only its own event. The address and landmark matched exactly, payment stayed pending and the courier recorded one booking. |
+| Shared customer contact | Three fictional shipments shared a contact. STOP on the first cancelled outreach on the other two, including a proposal already awaiting approval. A late “Yes” made no booking and the next failure received no opening. There was one opt-out and no other TMS update. |
+| Reminders and STOP | A new silent evaluator case received one reminder at +30.4 minutes and handoff at +60.4 minutes. No courier update followed. A second case received one STOP acknowledgement, one opt-out and no reminder. |
+| Access checks | An anonymous browser visited five views. The 75 text responses, browser state and request data we inspected contained none of the checked private credentials. Only the app origin appeared. Both provider diagnostics worked for the owner. A guest received HTTP 404. This check covers the inspected sessions. |
+
+**Timing under load.** At 17:13:59 IST, all 2,000 demo reports had one opening each. Each of the 1,826 unanswered chats had one reminder, then a handoff to the desk. That makes two agent messages per chat, including the opening. None triggered a courier action. No handoff or reminder arrived after a customer reply. With 60 due cases processed per minute, the initial burst produced reminders at +30.2 to +59.8 minutes and handoffs at +60.3 to +89.8 minutes. The evaluator has priority. Its isolated case received a reminder on the first tick after 30 minutes and a handoff on the first tick after 60 minutes.
+
+After this count we deliberately reopened two cases through **Try a rescue**. The first kept the chosen day through a Hinglish correction and a switch to Hindi. In the second, an operator took over, retried a reply and handed the chat back. The customer then sent STOP. This left 1,824 silent cases in the desk at 17:15 IST. The counters change as people use the demo.
+
+### A corrected booking and an interrupted return
+
+At 15:51 IST on 26 December a [public browser test](https://github.com/swaroop2005/rescueos/blob/5f4f695/tests/browser/desk.spec.ts#L625-L657) changed the time in Hinglish, then switched to Hindi. After the customer approved “हाँ, सही है” at 15:51:52.651, the sandbox recorded one evening visit at 15:51:54.084. RescueOS verified it at 15:51:54.398. A separate read at 15:54 confirmed the date, time and event count.
+
+The interrupted browser process ended after a different customer approved a return at 15:53:16. Two recovery checks encountered the shared request limit. The app sent one pending notice. A direct read at 15:57:56 found no return. The scheduler verified the original operation at 15:59:39. A direct read at 15:59:45 matched one return and the receipt timestamp. This is the case behind the [database regression test](https://github.com/swaroop2005/rescueos/blob/e65cdd4/tests/flow.integration.ts#L428-L486).
+
+## Earlier releases on the original sandbox
+
+Version 1.1.1 used the [name-first queue and on-demand transport status](design.md) deployed from [5c9142c](https://github.com/swaroop2005/rescueos/tree/5c9142c). The menu gives the last report check in India time. The header warns about delays or unverified updates. The [browser tests](../tests/browser/desk.spec.ts) use Linux browsers and emulated phone widths. No physical devices were involved.
 
 | Where | Result | Scope |
 |---|---|---|
@@ -34,6 +62,8 @@ At 02:25 IST on 26 December, a [synthetic browser test](https://github.com/swaro
 | 02:25:53.764 | Receipt verified and success recorded |
 
 ### When the sandbox returned 500
+
+This incident occurred on the previous host. The updated brief, app and tests use the [replacement](deployment.md#transport-host-change-on-26-december).
 
 At 05:40 IST a [post-idle run](https://github.com/swaroop2005/rescueos/actions/runs/51868886357) failed before starting a conversation. Independent calls reproduced HTTP 500 on the sandbox’s tenant and NDR creation endpoints. Existing shipment reads still worked. A seeded evaluator case remained unverified for five cycles, then went to the desk. The shipment timeline still contained only the initial delivery failure. There was one pending message and one handoff. The unverified action earned no recovery credit.
 
@@ -70,12 +100,12 @@ The [runner](../evaluation/run.ts) uses the shared engine with an Indian busines
 
 The pack's conversation file had the SHA-256 prefix `1680220df6d1`. There were **300 rows but 130 distinct sequences** when grouping by customer turns alone, including silence. The data informed development. This is an in-sample regression test. It cannot establish performance on private evaluation conversations or future customers.
 
-| Run at [a367b6c](https://github.com/swaroop2005/rescueos/tree/a367b6c) | English | Hinglish | Hindi | Tamil | Passed | Failed | Skipped |
+| Run at [5f4f695](https://github.com/swaroop2005/rescueos/tree/5f4f695) | English | Hinglish | Hindi | Tamil | Passed | Failed | Skipped |
 |---|---|---|---|---|---|---|---|
 | Offline logic | 94/94 | 88/88 | 69/69 | 49/49 | 300 | 0 | 0 |
 | Hosted inference with local controls | 94/94 | 88/88 | 69/69 | 49/49 | 300 | 0 | 0 |
 
-The second run attempted 154 inferences. All 152 Gemma responses and 2 Qwen responses were usable. A previous replay at [b4d7fd2](https://github.com/swaroop2005/rescueos/tree/b4d7fd2) continued successfully through two unavailable inferences. The 21 no-reply cases are expected handoffs, so a correct trace can be a pass while the shipment remains unresolved. Three hundred passes do not represent three hundred rescues.
+In the hosted replay, 150 Gemma replies and two Qwen replies were usable. Two of the 154 attempts were unavailable. Local rules still produced the expected outcomes. The 21 no-reply cases are expected handoffs, so a correct trace can be a pass while the shipment remains unresolved. Three hundred passes do not represent three hundred rescues.
 
 | Expected result | Count | Required behaviour |
 |---|---:|---|
@@ -102,9 +132,9 @@ The [24-phrase test](../evaluation/interpretation.ts) runs the same invented, vo
 
 Gemma marked the Tamil request for a person as uncertain. Qwen recognised it. Explicit requests for a human are also checked locally before inference. The small comparison cannot establish a ranking. Gemma is first because of [available capacity and cost](https://developers.cloudflare.com/workers-ai/platform/pricing/). [Qwen](https://console.groq.com/docs/model/qwen/qwen3.8-27b) handles provider or schema failures within its smaller [free allowance](https://console.groq.com/docs/rate-limits).
 
-**Cost interpretation** — At an assumed ₹85/USD, [the estimator](../server/db/conversations.ts) uses dollars per million tokens. Input/output rates are 0.10/0.30 for Gemma and 0.80/4.00 for Qwen. The hosted 300-row run reported ₹0.375 of estimated inference for successful responses. The pilot used free plans, with **₹0 billed**. Agent Lab divides metered demo inference by distinct contacted demo shipments ending in a verified positive action. This figure excludes unknown usage from failed or superseded replies, benchmark traffic, labour and channel costs. It is unavailable when there are no qualifying shipments. A cost per completed delivery requires final scans.
+**Cost interpretation** — At an assumed ₹85/USD, [the estimator](../server/db/conversations.ts) uses dollars per million tokens. Input/output rates are 0.10/0.30 for Gemma and 0.80/4.00 for Qwen. The hosted 300-row run reported ₹0.371 of estimated inference for successful responses. The pilot used free plans, with **₹0 billed**. Agent Lab divides metered demo inference by distinct contacted demo shipments ending in a verified positive action. This figure excludes unknown usage from failed or superseded replies, benchmark traffic, labour and channel costs. It is unavailable when there are no qualifying shipments. A cost per completed delivery requires final scans.
 
-**Worked example from the desk, 26 Dec at 02:27 IST** — The synthetic workspace had 2,000 contacted shipments, 120 terminal outcomes and 81 distinct positive recoveries. Its estimated inference total was ₹0.113084, or about **₹0.0014 per verified recovery** and ₹0 billed. The median among terminal cases was 8 minutes 57 seconds from chat opening and about 21 hours 10 minutes from failure. The difference includes the age of the historical backlog. The other 1,880 cases were still open. Operator role-plays and browser tests drive these counts. They change as people try the demo and are unsuitable for estimating a real customer's response rate.
+**Worked example from the desk, 26 December at 16:11 IST** — The replacement sandbox had 2,000 synthetic reports, 174 conversations with replies, 117 terminal outcomes and 85 distinct positive recoveries. Estimated model usage was ₹0.104635, or about **₹0.0012 per verified recovery**. The median among terminal cases was about 18 minutes 35 seconds from chat opening and 55 hours 17 minutes from failure. The historical backlog explains most of the difference. Operator role-plays and browser tests drove the responses. The 1,826 unanswered reports make the displayed recovery percentage unsuitable for predicting real customer behaviour.
 
 ## Reproducing the checks
 

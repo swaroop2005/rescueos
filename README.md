@@ -118,7 +118,7 @@ The supplied scenarios informed development. They are an in-sample benchmark. No
 
 ## What passed
 
-The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51846704449) tested both hooks, all five write routes and a successful write with its reply deliberately dropped. The hosted and offline replays each matched 300 of 300 supplied outcomes. The latest hosted run at [a367b6c](https://github.com/swaroop2005/rescueos/tree/a367b6c) used 152 Gemma replies and two Qwen replies. [Verification notes](docs/verification.md) distinguish simulated results, synthetic live checks and delivery metrics the sandbox cannot establish.
+The [public runner](https://github.com/swaroop2005/rescueos/actions/runs/51939651027) tested both evaluation routes on the replacement sandbox, all five courier updates and recovery after losing a successful reply. A separate live test in each of the four languages produced one corrected booking even after a second confirmation. In a separate simulation, hosted and offline replays each matched 300/300 supplied outcomes across 130 distinct customer sequences. Two of the 154 hosted model calls were unavailable. [Verification notes](docs/verification.md) explain what these tests establish and which results still need final delivery scans.
 
 ## Run it locally
 
