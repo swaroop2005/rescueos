@@ -1,7 +1,7 @@
 import type { Action, ActionKind, Reason, Policy } from '../../shared/domain'
 import type { Lang, Slot } from '../../shared/interpret'
 import type { AddressPart } from './address'
-import { availableDates, displayDate } from './time'
+import { availableDates, displayDate, type DateIssue } from './time'
 
 export function say(lang: Lang, ...[en, hinglish, hi, ta]: [string, string, string, string]) {
   return { en, hinglish, hi, ta }[lang]
@@ -131,29 +131,63 @@ export function askSlot(l: Lang) {
     'காலை, மதியம் அல்லது மாலை — எது வசதி?',
   )
 }
-export function askDay(l: Lang, now: number, invalid = false) {
-  const choices = availableDates(now)
-    .map((x) => displayDate(x, l))
-    .join(' · ')
-  const rule = say(
-    l,
-    'We can try today through the next 3 days, except Sundays.',
-    'Aaj se agle 3 din tak delivery ho sakti hai, Sunday ko nahi.',
-    'आज से अगले 3 दिनों तक डिलीवरी हो सकती है, रविवार को नहीं।',
-    'இன்று முதல் அடுத்த 3 நாட்கள் வரை வரலாம். ஞாயிறு விடுமுறை.',
-  )
-  return (
-    (invalid ? rule + ' ' : '') +
-    say(
+export function askDay(l: Lang, now: number, issue?: DateIssue, slot?: Slot) {
+  const choices = availableDates(now).map((x) => displayDate(x, l))
+  const last = choices.at(-1)!
+  const reason: Record<DateIssue, string> = {
+    calendar: say(
       l,
-      'Which date works for you?',
-      'Kaunsi date theek hai?',
-      'कौन सी तारीख ठीक है?',
-      'எந்த தேதி வசதி?',
-    ) +
-    '\n' +
-    choices
-  )
+      'That date doesn’t exist on the calendar.',
+      'Calendar mein yeh date nahi hai.',
+      'कैलेंडर में यह तारीख नहीं है।',
+      'நாட்காட்டியில் இந்தத் தேதி இல்லை.',
+    ),
+    sunday: say(
+      l,
+      'We don’t deliver on Sundays.',
+      'Sunday ko delivery nahi hoti.',
+      'रविवार को डिलीवरी नहीं होती।',
+      'ஞாயிற்றுக்கிழமை டெலிவரி இல்லை.',
+    ),
+    past: say(
+      l,
+      'That date has passed.',
+      'Yeh date nikal gayi hai.',
+      'यह तारीख बीत चुकी है।',
+      'அந்தத் தேதி கடந்துவிட்டது.',
+    ),
+    late: say(
+      l,
+      `The latest day I can request is ${last}.`,
+      `Abhi ${last} tak hi delivery maang sakte hain.`,
+      `अभी ${last} तक ही डिलीवरी का अनुरोध कर सकते हैं।`,
+      `இப்போது ${last} வரை மட்டுமே டெலிவரி கேட்கலாம்.`,
+    ),
+    range: say(
+      l,
+      'We can try today through the next 3 days, except Sundays.',
+      'Aaj se agle 3 din tak delivery ho sakti hai, Sunday ko nahi.',
+      'आज से अगले 3 दिनों तक डिलीवरी हो सकती है, रविवार को नहीं।',
+      'இன்று முதல் அடுத்த 3 நாட்கள் வரை வரலாம். ஞாயிறு விடுமுறை.',
+    ),
+  }
+  const time = slot && slotName(l, slot)
+  const question = time
+    ? say(
+        l,
+        `Which day works for the ${time} slot?`,
+        `${time} ke liye kaunsa din theek hai?`,
+        `${time} के लिए कौन सा दिन ठीक है?`,
+        `${time} வர எந்த நாள் வசதி?`,
+      )
+    : say(
+        l,
+        'Which date works for you?',
+        'Kaunsi date theek hai?',
+        'कौन सी तारीख ठीक है?',
+        'எந்த தேதி வசதி?',
+      )
+  return (issue ? reason[issue] + ' ' : '') + question + '\n' + choices.join(' · ')
 }
 export function askField(l: Lang, field: AddressPart) {
   const prompts: Record<AddressPart, [string, string, string, string]> = {

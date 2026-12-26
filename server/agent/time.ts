@@ -4,16 +4,21 @@ export const dayMs = 86400000
 const ist = 19800000
 export const businessDate = (now: number, offset = 0) =>
   new Date(now + ist + offset * dayMs).toISOString().slice(0, 10)
-export function allowedDate(date: string, now: number) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+export type DateIssue = 'calendar' | 'sunday' | 'past' | 'late' | 'range'
+export function dateIssue(date: string, now: number): DateIssue | undefined {
   const t = Date.parse(date)
-  return (
-    Number.isFinite(t) &&
-    new Date(t).toISOString().startsWith(date) &&
-    date >= businessDate(now) &&
-    date <= businessDate(now, 3) &&
-    new Date(t).getUTCDay() !== 0
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(t) ||
+    !new Date(t).toISOString().startsWith(date)
   )
+    return 'calendar'
+  if (date < businessDate(now)) return 'past'
+  if (date > businessDate(now, 3)) return 'late'
+  if (new Date(t).getUTCDay() === 0) return 'sunday'
+}
+export function allowedDate(date: string, now: number) {
+  return dateIssue(date, now) === undefined
 }
 export function availableDates(now: number) {
   return [0, 1, 2, 3].map((d) => businessDate(now, d)).filter((date) => allowedDate(date, now))
@@ -162,7 +167,52 @@ function availability(text: string) {
       /\d{1,4}[/.-]\d{1,2}/.test(rest))
   return revised ? { candidate: rest, held: false } : { candidate: text, held: true }
 }
-export function readTime(raw: string, now: number) {
+// A day-of-month is meaningful in a scheduling dialogue. Match it against the
+// actual IST calendar, including a possible month/year change. A Sunday still
+// needs to be recognised so the caller can explain why it is unavailable.
+function calendarDay(number: string, now: number) {
+  const dd = number.padStart(2, '0')
+  const inWindow = [0, 1, 2, 3].map((n) => businessDate(now, n)).find((d) => d.endsWith('-' + dd))
+  return inWindow ?? businessDate(now).slice(0, 8) + dd
+}
+
+// Only a compact reply about delivery qualifies as a bare day. Other numbers
+// can be prices, house numbers, exact times or private identifiers.
+const calendarWords = new Set(
+  `on the for in please pls plz come can could you deliver delivery it make that try i am free
+  prefer would be better instead how about change to actually yes no but or and not
+  take drop off works work me slot is fine okay ok available we do at home only day
+  ko karo aana bhej ya nahi hi ka mein chalega aao kar dena dijiye
+  दिन को कृपया की में भेजो दो या तारीख आना आओ भेजिए ठीक है
+  அன்று ஆம் தேதி வரவும் அல்லது வர முடியுமா வாங்க சரி
+  after before office school breakfast lunch dinner ke baad se pehle`
+    .trim()
+    .split(/\s+/u),
+)
+const periodCue =
+  /\b(?:before|after) (?:work|office|school|breakfast|lunch|dinner)\b|\b(?:lunch|office|school|dinner) (?:ke baad|se pehle)\b|(?:खाने|लंच|काम) के बाद|(?:மதிய உணவுக்கு|வேலை முடிந்த) பிறகு/u
+const lunchCue = /\bafter lunch\b|\blunch ke baad\b|लंच के बाद|மதிய உணவுக்கு பிறகு/u
+const indirectConflict =
+  /\b(?:no|not|never|avoid|except|can't|cannot|don't|won't|unavailable|impossible|bad|busy|nahi|nahin|mat|or|ya)\b|या |नहीं|नही|मत |வேண்டாம்|முடியாது|அல்லது/u
+const exactTime =
+  /\b(?:at|before|after|between|around|by)\s+(?:[0-2]?\d(?::[0-5]\d)?\s*(?:am|pm|baje|o'clock)|(?:[01]?\d|2[0-3])(?::[0-5]\d)?)\b(?!\s*(?:days?|weeks?|minutes?|hours?|[/-]\d|(?:st|nd|rd|th)\b))|\b(?:[0-2]?\d(?::[0-5]\d)?\s*(?:am|pm|baje|o'clock)|(?:[01]\d|2[0-3]):[0-5]\d)\b|[0-9]{0,2}\s*(?:बजे|மணி)/gu
+const calendarNumber = /\d{1,2}/gu
+function compactCalendar(text: string) {
+  if (/\bno\.?\s*\d/u.test(text)) return false
+  const rest = text.replace(timeWords, ' ').replace(periodCue, ' ')
+  if (
+    /[^\p{L}\p{M}\d\s,!?।.]/u.test(rest) ||
+    /(?:\d[.]\d|[\p{L}\p{M}]\d|\d[\p{L}\p{M}]|\d{3})/u.test(rest)
+  )
+    return false
+  const words = rest
+    .replace(/\d+/gu, ' ')
+    .split(/[\s,!?।.]+/u)
+    .filter(Boolean)
+  return words.length <= 12 && words.every((w) => calendarWords.has(w))
+}
+
+export function readTime(raw: string, now: number, scheduling = false) {
   const { candidate: text, held } = availability(raw)
   const today = businessDate(now)
   const year = Number(today.slice(0, 4))
@@ -191,7 +241,7 @@ export function readTime(raw: string, now: number) {
   // A bare ordinal is a date only in a calendar context. Skip ordinals in a
   // previously parsed month expression and street or floor numbers.
   for (const m of text.matchAll(
-    /(?:^|\b)(\d{1,2})(?:st|nd|rd|th|\s*(?:तारीख|तारिख|ஆம் தேதி|ம் தேதி))(?=$|[,.\s!])/gu,
+    /(?:^|\b)(\d{1,2})(?:st|nd|rd|th|\s*(?:तारीख|तारिख|ஆம் தேதி|ம் தேதி))(?=$|[,.\s!?।])/gu,
   )) {
     if (dates.some((d) => m.index >= d.at && m.index < d.end)) continue
     if (
@@ -200,11 +250,7 @@ export function readTime(raw: string, now: number) {
       )
     )
       continue
-    const base = new Date(today)
-    const day = Number(m[1])
-    const futureMonth =
-      base.getUTCMonth() + (day < base.getUTCDate() && base.getUTCDate() >= 28 && day <= 3 ? 1 : 0)
-    parseDate(m, m[1]!, String((futureMonth % 12) + 1), String(year + Number(futureMonth === 12)))
+    dates.push({ at: m.index, end: m.index + m[0].length, value: calendarDay(m[1]!, now) })
   }
   for (const m of text.matchAll(relative))
     dates.push({
@@ -232,20 +278,44 @@ export function readTime(raw: string, now: number) {
         : 'evening'
     times.push({ at: m.index, end: m.index + m[0].length, value })
   }
+  // Keep the unmodified words for consent. Numeric shorthand is used only by
+  // the decision engine, never to convert an uncertain message into a yes.
+  const exact = Boolean(text.match(exactTime))
+  let extraNumber = false
+  const implicit = scheduling && !held && periodCue.test(text)
+  if (scheduling && !held && /\d/u.test(text)) {
+    // Mask known dates and exact times while preserving character offsets.
+    // For “Monday 29” the day of the week and the number must agree.
+    let rest = text.replace(exactTime, (m) => ' '.repeat(m.length))
+    for (const d of dates) rest = rest.slice(0, d.at) + ' '.repeat(d.end - d.at) + rest.slice(d.end)
+    if (/\d/u.test(rest)) {
+      if (compactCalendar(rest)) {
+        for (const m of rest.matchAll(calendarNumber)) {
+          dates.push({ at: m.index, end: m.index + m[0].length, value: calendarDay(m[0], now) })
+        }
+      } else if (times.length || implicit || dates.length) {
+        // A stray number may be a correction, a street number or an exact hour.
+        // Do not apply the new slot to a stale day.
+        extraNumber = true
+      }
+    }
+  }
   const date = choose(text, dates),
     slot = choose(text, times)
+  if (extraNumber || (scheduling && !date.value && date.denied && /\d/u.test(text))) {
+    delete date.value
+    date.conflict = true
+  }
+  if (scheduling && !slot.value && slot.denied && date.value) slot.conflict = true
+  if (implicit && (indirectConflict.test(text) || periodCue.test(text.replace(periodCue, ' ')))) {
+    delete slot.value
+    slot.conflict = true
+  }
   const invalid =
     /\b(yesterday|next (?:week|month)|next weekend|last (?:week|night)|week after|ag(le|la) hafte)\b|पिछले|अगले हफ्ते|நேற்று|அடுத்த வார/.test(
       text,
     )
   const unsupported = /\b(?:night|midnight|ra+th?|late night)\b|रात|இரவு/.test(text)
-  const exact =
-    /\b(?:at|before|after|between|around|by) (?:[01]?\d|2[0-3])\b(?!\s*(?:days?|weeks?|minutes?|hours?|[/-]\d|(?:st|nd|rd|th)\b))/.test(
-      text,
-    ) ||
-    /\b(?:[0-2]?\d(?::[0-5]\d)?\s*(?:am|pm|baje|o'clock)|(?:[01]\d|2[0-3]):[0-5]\d)\b|बजे|மணி/.test(
-      text,
-    )
   // Leave every word outside a recognised calendar value intact. A separate
   // consent check can then reject qualifications, questions or a second goal.
   const withoutDates = () => {
@@ -257,5 +327,41 @@ export function readTime(raw: string, now: number) {
     }
     return left + text.slice(cursor)
   }
-  return { date, slot, invalid, unsupported, exact, held, partial: text !== raw, withoutDates }
+  // The only number allowed into a model request is a computed offset (0..3).
+  // The source digits never leave the server. Additional numbers, qualifications
+  // and location data fail closed. The generic vocabulary filter runs afterwards.
+  let calendar: { words: string; dayOffset: number } | undefined
+  const one = dates[0]
+  if (
+    scheduling &&
+    one &&
+    dates.length === 1 &&
+    date.value &&
+    /\d/u.test(text) &&
+    allowedDate(date.value, now) &&
+    !held &&
+    !exact &&
+    !unsupported &&
+    !invalid
+  ) {
+    const rest = text.slice(0, one.at) + ' ' + text.slice(one.end)
+    if (!/\d/u.test(rest) && compactCalendar(rest)) {
+      const words = text.slice(0, one.at) + ' day ' + text.slice(one.end)
+      const dayOffset = (Date.parse(date.value) - Date.parse(today)) / dayMs
+      calendar = { words, dayOffset }
+    }
+  }
+  return {
+    date,
+    slot,
+    invalid,
+    unsupported,
+    exact,
+    held,
+    partial: text !== raw,
+    withoutDates,
+    calendar,
+    implicit,
+    afterLunch: implicit && lunchCue.test(text),
+  }
 }

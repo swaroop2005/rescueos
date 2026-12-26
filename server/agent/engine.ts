@@ -3,7 +3,7 @@ import type { Action, ActionKind, Address, Phase, Policy } from '../../shared/do
 import type { Analysis, AnalysisInput, Lang, Slot } from '../../shared/interpret'
 import { mismatch, reconciliationMessage } from './reconciliation'
 import { acceptsProposal, isAffirmative } from './consent'
-import { allowedDate, businessDate, normalize, readTime } from './time'
+import { allowedDate, businessDate, dateIssue, normalize, readTime } from './time'
 import {
   opening,
   askDay,
@@ -74,6 +74,7 @@ export type Decision = {
   ai?: Analysis
   interpretation?:
     | 'Intent suggested'
+    | 'Time suggested'
     | 'Independent check'
     | 'Different interpretation'
     | 'Model uncertain'
@@ -268,7 +269,10 @@ export async function decide(
     if (!permitted(info.policy, action.kind)) return handoff('Policy changed')
     if (action.kind === 'reattempt' && !allowedDate(action.payload.date, now)) {
       delete s.date
-      return result(askDay(l, now, true), 'Previous date expired')
+      return result(
+        askDay(l, now, dateIssue(action.payload.date, now), s.slot),
+        'Previous date expired',
+      )
     }
     if (action.kind === 'address' && s.verifiedPin !== action.payload.pincode)
       return handoff('Missing PIN verification')
@@ -317,11 +321,23 @@ export async function decide(
   const direct = interests(form ? 'address' : t)
   const label = location && !direct.refuse && !direct.disputed
   const intent = label ? { ...interests(location.request), address: true } : direct
-  const time = readTime(form ? '' : label ? location.request : t, now)
+  const context =
+    s.focus ??
+    (info.reason === 'ADDRESS_ISSUE'
+      ? 'address'
+      : info.reason === 'COD_NOT_READY'
+        ? 'prepaid'
+        : info.reason === 'CUSTOMER_REFUSED'
+          ? 'unknown'
+          : 'delivery')
+  const scheduling =
+    !form && !label && !intent.address && !s.field && (context === 'delivery' || intent.reattempt)
+  const time = readTime(form ? '' : label ? location.request : t, now, scheduling)
   const timeSignal =
     !time.held &&
     Boolean(
       time.date.value ||
+      time.implicit ||
       time.slot.value ||
       time.date.denied ||
       time.slot.denied ||
@@ -349,15 +365,6 @@ export async function decide(
       'Availability unclear',
     )
   }
-  const context =
-    s.focus ??
-    (info.reason === 'ADDRESS_ISSUE'
-      ? 'address'
-      : info.reason === 'COD_NOT_READY'
-        ? 'prepaid'
-        : info.reason === 'CUSTOMER_REFUSED'
-          ? 'unknown'
-          : 'delivery')
   const shouldReadAddress =
     looksAddress ||
     (!timeSignal &&
@@ -369,7 +376,8 @@ export async function decide(
       !yes &&
       !no)
   if (!shouldReadAddress && !yes && !no && tools.analyze) {
-    const input = modelInput(t, l, context)
+    const input = modelInput(time.calendar?.words ?? t, l, context)
+    if (input && time.calendar) input.dayOffset = time.calendar.dayOffset
     if (input) {
       ai = await tools.analyze(input).catch(() => undefined)
       if (!ai) interpretation = 'Local fallback'
@@ -411,6 +419,31 @@ export async function decide(
           : disagrees
             ? 'Different interpretation'
             : 'Independent check'
+  }
+  // "After work" can invite a suggested window, never an automatic booking.
+  // An unclear suggestion must not silently retain an earlier slot.
+  if (
+    time.implicit &&
+    !time.slot.value &&
+    !time.slot.denied &&
+    !time.slot.conflict &&
+    !time.exact &&
+    !time.unsupported &&
+    !time.invalid &&
+    !time.date.conflict
+  ) {
+    delete s.slot
+    const requestedDay = time.date.value ?? s.date
+    if (
+      hint?.goal === 'delivery' &&
+      !hint.ambiguous &&
+      hint.slot &&
+      (!requestedDay || hint.day === null || businessDate(now, hint.day) === requestedDay) &&
+      (!time.afterLunch || hint.slot === 'afternoon')
+    ) {
+      time.slot.value = hint.slot
+      interpretation = 'Time suggested'
+    } else if (time.afterLunch) time.slot.value = 'afternoon'
   }
   if (
     (intent.disputed || (guess === 'dispute' && !timeSignal)) &&
@@ -528,10 +561,10 @@ export async function decide(
   if (s.focus === 'address' && s.field && yes)
     return result(askField(l, s.field), 'Address detail needed')
   if (s.focus === 'delivery') {
-    if (!s.date || !allowedDate(s.date, now)) {
-      const bad = Boolean(s.date || time.invalid)
+    const issue = s.date ? dateIssue(s.date, now) : time.invalid ? 'range' : undefined
+    if (!s.date || issue) {
       delete s.date
-      return result(askDay(l, now, bad), bad ? 'Invalid date' : 'Date needed')
+      return result(askDay(l, now, issue, s.slot), issue ? 'Invalid date' : 'Date needed')
     }
     if (!s.slot) {
       const detail =

@@ -2,6 +2,8 @@
 // Address and identifier screening happens before this token filter.
 const vocabulary = new Set(
   `
+breakfast lunch office work works school dinner before around better drop off
+baad pehle काम लंच खाने के बाद को में आना மதிய உணவுக்கு வேலை முடிந்த பிறகு அன்று வர
 a aaj accept accepting actually address after afternoon again agent also am an and any anymore
 anyone are arrive as asked available away back bad be because being book both bought bring
 brother busy but buying by call called can can't cancel canceling cancelled cannot can’t card

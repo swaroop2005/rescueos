@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert'
 import { TmsClient } from '../server/tms/client'
 import { fixture } from './sandbox-fixture'
-import { allowedDate, businessDate } from '../server/agent/time'
+import { allowedDate, businessDate, displayDate } from '../server/agent/time'
 import type { Ndr, Shipment } from '../server/tms/types'
 
 const url = process.argv[2] ?? ''
@@ -122,6 +122,12 @@ async function main() {
   const now = Date.now()
   const day = allowedDate(businessDate(now, 1), now) ? 1 : 2
   const date = businessDate(now, day)
+  const short = await reply(`${Number(date.slice(-2))} afternoon?`)
+  const review = short.messages[0]?.text
+  assert(
+    review?.includes(displayDate(date, 'en')) && review.includes('afternoon'),
+    'Short date review',
+  )
   const early = await reply(day === 1 ? 'Kal subah aa jao' : 'Parso subah aa jao')
   assert(early.messages[0]?.text.includes('subah'), 'First proposal')
   const correction = await reply('Nahi, shaam ko')
@@ -142,7 +148,7 @@ async function main() {
     'Duplicate booking',
   )
   console.log(
-    'PASS · public app, both eval routes, repeated start, correction, consent and one verified booking',
+    'PASS · public app, both eval routes, repeated start, short date, correction, consent and one verified booking',
   )
 
   const second = await createCase(api_key, 'en')

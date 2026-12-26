@@ -49,9 +49,20 @@ The location parser separates a shipping label from delivery instructions, so �
 
 ## What the models can do
 
-[The internal MCP client](../server/agent/mcp.ts) negotiates a Streamable HTTP connection over a private [Worker service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/). The [MCP server](../mcp/index.ts) exposes one tool, `interpret_delivery`, with no public route, database binding or TMS credential. It receives a language, a goal category and a small vocabulary projection of the current message. It uses [Gemma on Workers AI or Qwen on Groq](../mcp/models.ts).
+[The internal MCP client](../server/agent/mcp.ts) negotiates a Streamable HTTP connection over a private [Worker service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/). The [MCP server](../mcp/index.ts) exposes one tool, `interpret_delivery`, with no public route, database binding or TMS credential. It receives a language, a goal category and approved words from the current message. An optional `dayOffset` represents a validated day from 0 to 3. It uses [Gemma on Workers AI or Qwen on Groq](../mcp/models.ts).
 
 For example, “I am home now. Can the driver come back?” can produce a delivery intent. The assistant then asks which date works. A proposal still needs an allowed date and slot. A model response cannot schedule a visit, cancel an order, authorise itself, write an address or send free-form promises. The coordinator validates typed suggestions, prefers explicit corrections, and can ask a question or hand over when inference fails. Direct STOP, sensitive address collection and confirmation work without inference.
+
+### Following a customer’s correction
+
+Suppose it is Saturday 26 December in India. “Thursday afternoon?” falls outside the allowed window. RescueOS keeps the time and offers Saturday, Monday or Tuesday. “32nd December?” fails the calendar check. “29 afternoon?” selects Tuesday 29 December for review.
+
+1. [The date reader](../server/agent/time.ts) uses the current task to distinguish a day from a house number. It matches short days against the four calendar dates, including when the month changes. Conflicting dates require clarification.
+2. For that short request, [the coordinator](../server/agent/engine.ts) can send `words: "day afternoon"` and `dayOffset: 3` through the private service. The original number and shipment record stay out of the prompt. Unrelated numbers and addresses bypass inference.
+3. A clear time from the customer wins. For “after work” the model may suggest a window for review. If that hint is missing, uncertain or inconsistent with the chosen day, the assistant asks for a time. Common wording such as “after lunch” also works locally.
+4. The customer sees the full day and time. Only a separate approval of the current proposal can create a scheduling operation. A correction replaces the proposal. The server rechecks the date on approval.
+
+[Calendar tests](../tests/calendar.test.ts) cover this exchange, negations, exact hours and calendar boundaries. [MCP tests](../tests/mcp.test.ts) inspect the provider input through the real tool protocol with simulated inference.
 
 ## What survives a lost response
 

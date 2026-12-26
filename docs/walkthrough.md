@@ -38,6 +38,8 @@ Open [the live workspace](https://rescueos.swaroopchandraponnada999.workers.dev)
 3. Type **Nahi, shaam ko**. Check that the date stays the same and the assistant changes the slot to evening. For a language switch, select **हिंदी**. Check the current proposal before confirming it.
 4. Confirm the revised proposal. Return using **Back to desk**. Open **View evidence**, then **Timeline**. Point to the correction, customer approval, event count and operation ID. The last two identify what was sent and what the TMS returned.
 
+For a free-text demo, type the day number of an offered date followed by “afternoon?” in **Unreachable**. Check the full date in the review. Try “Actually, after lunch would be better” or “after work” and explain why only the current review can be approved. [Follow the four steps in the code](architecture.md#following-a-customers-correction).
+
 The live calendar uses India time. Sunday, 27 December 2026 is excluded. On Saturday, “tomorrow” needs a new choice. The assistant must not silently move the visit to Monday.
 
 ## 2. Show a human taking control

@@ -24,6 +24,7 @@ export type Observation = z.infer<typeof observation>
 export const analysisInput = z
   .object({
     words: z.string().min(1).max(380),
+    dayOffset: z.number().int().min(0).max(3).optional(),
     language: z.enum(langs),
     context: z.enum(['delivery', 'address', 'prepaid', 'return', 'unknown']),
     provider: z.enum(['auto', 'gemma', 'qwen']).default('auto'),

@@ -42,6 +42,8 @@ This pilot uses fictional records and a WhatsApp-style web chat. It does not mak
 4. Start a second case. Use **Open in new tab**, return to the desk and **Take over**. Send an operator reply and watch the customer tab. Hand control back, then send **STOP**.
 5. Try **Address issue** with the fictional address form and PIN `999999`. Correct just the PIN to `600020` and review before confirming. Hindi and Tamil use native script.
 
+You can also type a day number and time in the chat. For example, if the 29th is offered, try **29 afternoon?** and then **Actually, after work**. The assistant can suggest a window for you to review or ask for one if the meaning is unclear. [How the message becomes a draft](docs/architecture.md#following-a-customers-correction).
+
 The public workspace contains 2,000 synthetic reports and actual sandbox writes. A guest can operate on demo cases. A case becomes private to that guest and the owner once claimed. Some cases already have one reminder. A new trial continues a silent case without repeating outreach. Counts include private cases, so a guest list can be smaller. **Brand settings** supports guest previews and owner-only edits. No real WhatsApp messages, phone calls, payments or customer outreach occur.
 
 ## What to look for

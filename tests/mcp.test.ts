@@ -71,6 +71,37 @@ describe('private MCP boundary with simulated inference', () => {
     expect(d.interpretation).toBe('Intent suggested')
     expect(d.execute).toBeUndefined()
   })
+  it('passes a computed offset through the SDK without the original number or delivery record', async () => {
+    const run = vi.fn(async (_model: string, _request: unknown) => ({
+      ...example,
+      response: { ...inference, day: 3, slot: 'evening' },
+    }))
+    const binding = { fetch: (r: Request) => service.fetch(r, { AI: { run } }) }
+    const d = await decide(context, initial(context), '29 after work?', {
+      now: Date.parse('2026-12-26T10:00:00+05:30'),
+      serviceable: async () => true,
+      analyze: (req) => analyze(binding, req),
+    })
+    expect(run).toHaveBeenCalledOnce()
+    const body = run.mock.calls[0]![1] as { messages: { content: string }[] }
+    expect(JSON.parse(body.messages[1]!.content)).toEqual({
+      context: 'delivery',
+      language: 'en',
+      words: 'day after work',
+      dayOffset: 3,
+    })
+    expect(d.state.proposal).toMatchObject({ payload: { date: '2026-12-29', slot: 'evening' } })
+    expect(d.execute).toBeUndefined()
+  })
+  it.each([-1, 1.5, 4, 29])(
+    'rejects an invalid day offset of %s before inference',
+    async (dayOffset) => {
+      const run = vi.fn(async () => example)
+      const binding = { fetch: (r: Request) => service.fetch(r, { AI: { run } }) }
+      await expect(analyze(binding, { ...input, dayOffset })).rejects.toThrow()
+      expect(run).not.toHaveBeenCalled()
+    },
+  )
   it('rejects unexpected data at the private service even when bypassing local filtering', async () => {
     const run = vi.fn(async () => example)
     const binding = { fetch: (r: Request) => service.fetch(r, { AI: { run } }) }
