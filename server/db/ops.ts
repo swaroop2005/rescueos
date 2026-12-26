@@ -8,6 +8,7 @@ import { say } from '../agent/copy'
 import type { Lang } from '../../shared/interpret'
 import type { Policy, Reason } from '../../shared/domain'
 import { reserve } from '../tms/limit'
+import { origin } from '../tms/client'
 import { z } from 'zod'
 
 export const commandInput = z.discriminatedUnion('action', [
@@ -175,7 +176,8 @@ export async function redeem(ctx: Connection, id: string, token: string) {
   const row = await ctx.db.one<{
     tenant: string
   }>(sql`update rescue.chat_access_tokens set redeemed_at=now()
-   where digest=${digest} and conversation=${id} and redeemed_at is null and expires_at>now() returning tenant`)
+   where digest=${digest} and conversation=${id} and redeemed_at is null and expires_at>now()
+   and exists (select 1 from rescue.tenants t where t.id=tenant and t.tms_origin=${origin}) returning tenant`)
   if (!row) throw new KnownError('LINK_EXPIRED', 410)
   return ctx.vault.seal('chat-session', { tenant: row.tenant, id, exp: Date.now() + 2 * 3600000 })
 }

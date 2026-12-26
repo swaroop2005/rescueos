@@ -1,7 +1,7 @@
 import type { Action } from '../../shared/domain'
 import type { Evidence, Ndr, Page, Shipment } from './types'
 
-export const origin = 'https://d2fx6o52qv8n2b.cloudfront.net'
+export const origin = 'https://em6eedf3kv.ap-south-1.awsapprunner.com'
 export const awbPattern = /^[A-Za-z0-9_-]{3,64}$/
 export class TmsError extends Error {
   constructor(

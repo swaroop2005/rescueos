@@ -6,7 +6,7 @@
 
 RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A non-delivery report (NDR) opens a private, WhatsApp-style web conversation. A customer can change the delivery window, correct an address and landmark, switch from cash to prepaid, request a return or ask for a person. The same service handles the two evaluator endpoints.
 
-[Architecture](docs/architecture.md) · [Interface guide](docs/design.md) · [Test evidence](docs/verification.md) · [Deployment and rollback](docs/deployment.md) · [Research and references](docs/references.md)
+[Architecture](ARCHITECTURE.md) · [Interface guide](docs/design.md) · [Test evidence](docs/verification.md) · [Deployment and rollback](docs/deployment.md) · [Research and references](docs/references.md)
 
 <p>
   <a href="docs/demo/customer.png"><img alt="The customer changes morning to evening in Hindi and sees the revised booking before confirmation." width="25%" src="docs/demo/customer.png"></a>
@@ -14,6 +14,25 @@ RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A 
 </p>
 
 *One fictional order in the local rehearsal. The customer changes the time in Hindi. The operator can compare their approval with the final receipt. Select either image to enlarge it.*
+
+## Test access and setup
+
+- **Live demo** — Open the [desk](https://rescueos.swaroopchandraponnada999.workers.dev) in a private window. Guest access starts automatically. Select **Try a rescue** to act as a customer. Guests can take over their own cases and preview policies. Saving brand changes and running model diagnostics require the owner's private key. No shared login is published.
+- **Automated tests** — The [judge endpoints](#judge-contract) take an AWB and a key issued by the [current TMS sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/). The 26 December change of host requires fresh credentials. The v1.1 ZIP's README still points to the previous server.
+- **Local copy** — Follow [Run it locally](#run-it-locally) to run the same interface with a disposable database and simulated transport. Local tests need no provider credentials. [.env.example](.env.example) lists hosting settings and blank secret names. [Deployment](docs/deployment.md) explains which values belong on each Worker.
+
+## Feature status
+
+| Area | Implemented | How to check |
+|---|---|---|
+| Discovery and intake | [Pilot scope](docs/discovery.md), paginated polling, shared rate limit, backoff | Open **Operator → Transport status**. Read time and write verification are separate. |
+| Chat | English, Hindi, Hinglish and Tamil, reason-specific openings, time corrections, address and landmark changes, prepaid, refusal, abuse and STOP | Try the correction below. Start a new chat for STOP. The scheduler sends one reminder on silence. |
+| Write-back | Reattempt, address, prepaid link, return and opt-out with read-back and a stable idempotency key | Open **View evidence** and the shipment **Timeline**. A pending write earns no recovery credit. |
+| Operator tools | Live queues, filters, private guest cases, takeover, handback, scorecard and time to resolution | Try two tabs and check that automation pauses while the operator owns the case. |
+| Safety and configuration | Restricted model inputs, protected session data, financial guardrails, per-brand tone, languages, actions and timers | Try a refund request. Preview another language under **Brand settings**. |
+| Evaluation and extras | 300 scenario replays, estimated inference cost per recovery, serviceability and native Hindi and Tamil scripts | Inspect a scenario in **Agent lab**. Transport in the replay is simulated. |
+
+This pilot uses fictional records and a WhatsApp-style web chat. It does not make outbound phone calls, charge customers or send real WhatsApp messages. Only a courier delivery scan could establish actual delivery.
 
 ## Try it in two minutes
 
@@ -43,7 +62,7 @@ A **recovery** is a unique contacted shipment whose conversation ends with a ver
 
 ## Judge contract
 
-The live Worker has `EVAL_ENABLED=true`. Supply a key from your own [TMS sandbox](https://d2fx6o52qv8n2b.cloudfront.net/) tenant in the JSON body. Keep it out of URLs and screenshots. Neither call requires a browser session or a RescueOS account.
+The live Worker has `EVAL_ENABLED=true`. Supply a key from your own [TMS sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/) tenant in the JSON body. Keep it out of URLs and screenshots. Neither call requires a browser session or a RescueOS account.
 
 ```http
 POST /api/eval/conversations
@@ -85,6 +104,17 @@ flowchart LR
 ```
 
 Models **interpret** language. The coordinator owns consent, validation, scheduling and writes. Models have no TMS or database tools. Corrections replace the current proposal. PostgreSQL stores the approved instruction and a stable operation key before dispatch. When a response is lost, the worker reads back the shipment and timeline before deciding whether to retry.
+
+## AI usage log
+
+| Stage | Use of AI | Verification |
+|---|---|---|
+| Discovery and planning | OpenAI Codex helped analyse the supplied brief, event distributions and multilingual examples, compare references and plan the architecture. | The [discovery note](docs/discovery.md) separates observed pilot data from proposed rollout targets. |
+| Implementation | Codex generated and revised TypeScript, SQL, the UI, the MCP integration, deployment scripts, tests and documentation. It also ran builds, deployments and browser checks. | The [verification record](docs/verification.md) covers fresh installs, database constraints, simulated failures and live sandbox runs. |
+| Runtime | Gemma on Cloudflare Workers AI interprets selected words through MCP. Qwen on Groq provides a fallback. Code controls consent, slots, address validation, opt-outs and writes. | [Provider comparisons](docs/verification.md#comparing-the-providers) and [regression tests](tests) cover ambiguous language and provider failure. |
+| Debugging | Codex reproduced dropped replies, slow requests and the old sandbox's HTTP 500 responses, then helped migrate to the host listed in the updated brief. | A separate tenant, read-back of shipment state and an event count distinguish a verified write from a chat acknowledgement. |
+
+The supplied scenarios informed development. They are an in-sample benchmark. No hidden customer conversations were available.
 
 ## What passed
 

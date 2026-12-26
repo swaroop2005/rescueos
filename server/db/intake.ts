@@ -2,7 +2,7 @@ import { sql, type Database } from './client'
 import type { Env } from '../env'
 import { Vault } from '../privacy'
 import { client } from '../tms/limit'
-import { TmsError } from '../tms/client'
+import { origin, TmsError } from '../tms/client'
 import type { Ndr } from '../tms/types'
 import { initial } from '../agent/engine'
 import { opening } from '../agent/copy'
@@ -11,7 +11,7 @@ import type { Policy } from '../../shared/domain'
 
 export type Connection = { db: Database; vault: Vault; env: Env }
 export const scope = (tenant: string, id: string, field: string) => tenant + ':' + id + ':' + field
-export const tenantId = (v: Vault, key: string) => v.digest('tms', key)
+export const tenantId = (v: Vault, key: string) => v.digest('tms:' + origin, key)
 
 const safeRemarks = new Set([
   'Phone switched off, no answer at door',
@@ -148,7 +148,7 @@ export async function ingest(
 export async function registerDemo(ctx: Connection) {
   const id = await tenantId(ctx.vault, ctx.env.DEMO_TMS_KEY)
   await ctx.db.rows(
-    sql`insert into rescue.tenants(id,kind) values(${id},'demo') on conflict(id) do nothing`,
+    sql`insert into rescue.tenants(id,kind,tms_origin) values(${id},'demo',${origin}) on conflict(id) do nothing`,
   )
   return id
 }
@@ -159,8 +159,8 @@ export async function startEvaluation(ctx: Connection, key: string, awb: string)
   const event = await client(ctx.db, tenant, key).find(awb)
   if (event.status !== 'closed') {
     const credential = await ctx.vault.seal(tenant, key)
-    await ctx.db.rows(sql`insert into rescue.tenants(id,kind,credential,expires_at)
-    values(${tenant},'eval',${credential},now()+interval '24 hours')
+    await ctx.db.rows(sql`insert into rescue.tenants(id,kind,credential,expires_at,tms_origin)
+    values(${tenant},'eval',${credential},now()+interval '24 hours',${origin})
     on conflict(id) do update set credential=excluded.credential,expires_at=excluded.expires_at where rescue.tenants.kind='eval'`)
     await ingest(ctx, tenant, [event], new Map())
   }

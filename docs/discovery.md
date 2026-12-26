@@ -33,4 +33,4 @@ Repeated failures, dropped responses and expiring dates can cause bad bookings. 
 
 Roll out to a small set of brands with a comparable manual cohort. Compare by brand, reason, language and attempt number. Capture downstream delivery and return scans before claiming impact. Check desk load, unanswered cases and spend daily. Pause affected automation for a duplicate booking or privacy breach.
 
-*Sources · supplied client brief, kickoff transcript, pilot pack v1.1 and [sandbox contract](https://d2fx6o52qv8n2b.cloudfront.net/).*
+*Sources · supplied client brief, kickoff transcript, pilot pack v1.1 and [sandbox contract](https://em6eedf3kv.ap-south-1.awsapprunner.com/).*

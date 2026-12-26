@@ -3,6 +3,7 @@ import { policyFor } from '../agent/policy'
 import type { CaseInfo } from '../agent/copy'
 import type { State } from '../agent/engine'
 import { sql } from './client'
+import { origin } from '../tms/client'
 import { scope, type Connection } from './intake'
 
 export type Access =
@@ -67,7 +68,7 @@ export async function load(ctx: Connection, id: string, access: Access): Promise
   join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr
   left join rescue.brand_policies b on b.tenant=c.tenant and b.brand=s.brand
   left join rescue.opt_outs o on o.tenant=c.tenant and o.contact=s.contact
-  where c.id=${id} and ${criteria}`)
+  where c.id=${id} and t.tms_origin=${origin} and ${criteria}`)
   if (
     !row ||
     (access.kind === 'demo' && !access.admin && row.private_to && row.private_to !== access.viewer)

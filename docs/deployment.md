@@ -33,6 +33,7 @@ ALTER ROLE rescue_runtime SET idle_in_transaction_session_timeout = '5s';
 \i migrations/001_core.sql
 \i migrations/002_dispatch.sql
 \i migrations/003_shipment_history.sql
+\i migrations/004_sandbox_origin.sql
 ```
 
 Apply only missing migrations on upgrades. Every migration is transactional. The app uses the private `rescue` schema. Keep it out of the exposed Data API schemas. Never supply the owner password, a database signing key or a service-role token to the browser.
@@ -40,6 +41,14 @@ Apply only missing migrations on upgrades. Every migration is transactional. The
 Create a [Cloudflare Hyperdrive configuration for Supabase](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/) using the **runtime** role. This deployment uses the direct database host on port 5432, database `postgres`, up to 10 origin connections, query caching disabled and [verify-full TLS](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) with the project's trusted CA. The session pooler serves local provisioning and reporting. Hyperdrive supplies the runtime pool.
 
 Copy `wrangler.jsonc` to `wrangler.local.jsonc` and replace `YOUR_HYPERDRIVE_ID` in that ignored copy with the new configuration ID. Leave the original file portable. Do not embed database URLs or passwords.
+
+### Transport host change on 26 December
+
+The [signed-in problem statement](https://indiaaiopen.acciojob.com/aiopen/) now lists the [replacement sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/). The ZIP still names the former host. Use a new key for this server. Never send an old key or a pending approval from the previous server to a replacement.
+
+Apply migration 004 before the Worker change. It leaves historical tenants unlabelled and allows one demo per transport origin. The app derives each new tenant ID from the origin and key. Chat access, intake, reminders, retries and report imports are scoped to the current origin. The host is pinned in [the client](../server/tms/client.ts). Requests cannot select an arbitrary server.
+
+Keep the old deployment and its credentials together for rollback. Check pending operations before a rollback. Changing back to an older Worker that predates origin isolation requires pausing recovery or isolating the old database first.
 
 ### 2. Set up the private model service
 
@@ -55,7 +64,7 @@ The [private Worker](../mcp/wrangler.jsonc) has workers.dev and preview URLs dis
 
 ### 3. Set up the public Worker
 
-Create one synthetic tenant through `POST /v1/sandbox/tenants` with a JSON object containing a project name in `name`. Save `api_key` privately. The [sandbox root](https://d2fx6o52qv8n2b.cloudfront.net/) gives the API contract. The public Worker's private JSON file must contain the following three properties.
+Create one synthetic tenant through `POST /v1/sandbox/tenants` with a JSON object containing a project name in `name`. Save `api_key` privately. The [sandbox root](https://em6eedf3kv.ap-south-1.awsapprunner.com/) gives the API contract. The public Worker's private JSON file must contain the following three properties.
 
 | Secret | Purpose |
 |---|---|

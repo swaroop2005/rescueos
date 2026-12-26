@@ -2,6 +2,7 @@ import { sql } from './db/client'
 import { registerDemo, ingest, scope, type Connection } from './db/intake'
 import { runOperation } from './db/actions'
 import { client } from './tms/limit'
+import { origin } from './tms/client'
 import { reminder } from './agent/copy'
 import { defaultPolicy } from './agent/policy'
 import { dueStep } from './agent/silence'
@@ -10,7 +11,7 @@ import type { Policy } from '../shared/domain'
 
 export async function intake(ctx: Connection, tenant: string, explicitPage?: number) {
   const cursor = await ctx.db.one<{ next_page: number; last_page: number | null }>(
-    sql`select next_page,last_page from rescue.tenants where id=${tenant} and kind='demo'`,
+    sql`select next_page,last_page from rescue.tenants where id=${tenant} and kind='demo' and tms_origin=${origin}`,
   )
   if (!cursor) return 0
   const page = explicitPage ?? cursor.next_page
@@ -67,7 +68,7 @@ export async function silence(ctx: Connection, limit = 60) {
    join rescue.tenants t on t.id=c.tenant
    left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
    where c.phase='waiting' and c.due_at<=now() and c.replied_at is null and c.owner is null
-    and (t.kind='demo' or t.expires_at>now())
+    and t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now())
    order by (t.kind='eval') desc,c.due_at limit ${limit}`)
   if (!due.length) return 0
   const values = await Promise.all(
@@ -127,7 +128,7 @@ async function repair(ctx: Connection) {
     id: string
   }>(sql`
     select a.tenant,t.kind,a.conversation,a.id from rescue.actions a join rescue.tenants t on t.id=a.tenant
-    where (t.kind='demo' or t.expires_at>now()) and (
+    where t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now()) and (
       (status='pending' and next_try<=now() and (attempts>0 or a.created_at<now()-interval '15 seconds')) or (status='sending' and lease_until<=now()))
     order by (a.kind='opt-out') desc,next_try limit 2`)
   for (const job of jobs) {

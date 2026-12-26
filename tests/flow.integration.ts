@@ -5,7 +5,7 @@ import { Database, sql } from '../server/db/client'
 import { ingest, registerDemo, startEvaluation, type Connection } from '../server/db/intake'
 import { load } from '../server/db/case'
 import { commandInput, changePolicy, invite, operate, redeem, tryRescue } from '../server/db/ops'
-import { detail, list, listQuery, profile, snapshot, type Desk } from '../server/db/views'
+import { chat, detail, list, listQuery, profile, snapshot, type Desk } from '../server/db/views'
 import { intake, silence, tick } from '../server/scheduler'
 import { turn } from '../server/service'
 import { Vault } from '../server/privacy'
@@ -65,6 +65,58 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 afterAll(async () => {
   await Promise.all([database.end(), competitor.end()])
+})
+
+it('leaves previous sandbox invitations, reminders and shipments in their own workspace', async () => {
+  const old = secret()
+  const token = secret()
+  const digest = await ctx.vault.digest('invite', token)
+  await ctx.db.rows(sql`insert into rescue.tenants (id,kind) values (${old},'demo')`)
+  try {
+    const id = (await ingest(ctx, old, [failed('X-OLD-ORIGIN')], new Map()))[0]!.id
+    await ctx.db.rows(
+      sql`update rescue.conversations set due_at=now()-interval '1 hour' where id=${id}`,
+    )
+    await ctx.db
+      .rows(sql`insert into rescue.chat_access_tokens (tenant,conversation,digest,expires_at)
+      values (${old},${id},${digest},now()+interval '10 minutes')`)
+    await expect(redeem(ctx, id, token)).rejects.toThrow('LINK_EXPIRED')
+    await expect(chat(ctx, old, id)).rejects.toThrow('NOT_FOUND')
+    await expect(load(ctx, id, { kind: 'chat', tenant: old })).rejects.toThrow('NOT_FOUND')
+    expect(await intake(ctx, old)).toBe(0)
+    await silence(ctx)
+    expect(
+      await ctx.db.one(sql`select reminder_at from rescue.conversations where id=${id}`),
+    ).toEqual({ reminder_at: null })
+    expect(tms.calls).toHaveLength(0)
+    expect(await registerDemo(ctx)).toBe(tenant)
+  } finally {
+    await ctx.db.rows(sql`delete from rescue.tenants where id=${old}`)
+  }
+})
+
+it('never forwards an evaluator credential or unfinished operation to a different sandbox', async () => {
+  const awb = 'X-OLD-EVAL'
+  tms.events.set(awb, failed(awb))
+  const id = (await startEvaluation(ctx, secret(), awb)).conversation_id
+  const access = { kind: 'eval' } as const
+  const row = await load(ctx, id, access)
+  const msg = await ctx.db.one<{ id: string }>(
+    sql`select id from rescue.messages where conversation=${id} limit 1`,
+  )
+  await ctx.db.rows(sql`insert into rescue.actions
+    (tenant,conversation,kind,proposal_version,approved_message,payload,attempts)
+    values (${row.tenant},${id},'reattempt',1,${msg!.id},'inactive fixture',1)`)
+  await ctx.db.rows(
+    sql`update rescue.tenants set tms_origin='https://previous.invalid' where id=${row.tenant}`,
+  )
+  await expect(load(ctx, id, access)).rejects.toThrow('NOT_FOUND')
+  await expect(turn(ctx, id, access, 'yes')).rejects.toThrow('NOT_FOUND')
+  expect(await tick(ctx)).toMatchObject({ recovery: 0 })
+  expect(tms.writes.size).toBe(0)
+  expect(
+    await ctx.db.one(sql`select attempts from rescue.actions where conversation=${id}`),
+  ).toEqual({ attempts: 1 })
 })
 
 it('deduplicates concurrent intake, encrypts the state and opens exactly one chat', async () => {

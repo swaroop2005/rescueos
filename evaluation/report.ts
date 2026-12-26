@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { Client } from 'pg'
 import { langs } from '../shared/interpret'
+import { origin } from '../server/tms/client'
 
 // Explicit allowlist: never store customer turns, prompt text or fixture payloads.
 const code = z.string().regex(/^[a-zA-Z_ -]{1,60}$/)
@@ -51,11 +52,11 @@ async function publish() {
     const batch = await db.query(
       `with report as (
      insert into rescue.evaluation_runs(tenant,id,revision,mode,summary)
-     select id,$1,$2,$3,$4::jsonb from rescue.tenants where kind='demo' returning tenant,id
+     select id,$1,$2,$3,$4::jsonb from rescue.tenants where kind='demo' and tms_origin=$6 returning tenant,id
    )
    insert into rescue.evaluation_results(tenant,run,scenario,result)
    select report.tenant,report.id,r->>'id',r from report,jsonb_array_elements($5::jsonb) r`,
-      [run, rev, summary.mode, JSON.stringify(summary), JSON.stringify(results)],
+      [run, rev, summary.mode, JSON.stringify(summary), JSON.stringify(results), origin],
     )
     if (!batch.rowCount) throw new Error()
     console.log('Added', batch.rowCount, 'redacted', summary.mode, 'results')

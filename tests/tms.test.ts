@@ -17,6 +17,21 @@ const noWait = async () => {}
 const reserve = async () => 0
 
 describe('verification and replay', () => {
+  it('sends the credential only to the replacement sandbox in the signed-in brief', async () => {
+    const send = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(base))
+    const client = new TmsClient('fake-demo-key', {
+      send: send as unknown as typeof fetch,
+      reserve,
+    })
+    await client.shipment(base.awb)
+    expect(send).toHaveBeenCalledWith(
+      'https://em6eedf3kv.ap-south-1.awsapprunner.com/v1/shipments/AWB123',
+      expect.objectContaining({
+        redirect: 'manual',
+        headers: expect.objectContaining({ Authorization: 'Bearer fake-demo-key' }),
+      }),
+    )
+  })
   it('recovers an accepted booking after the network drops the reply', async () => {
     const calls: string[] = []
     const send = async (_: RequestInfo | URL, init?: RequestInit) => {

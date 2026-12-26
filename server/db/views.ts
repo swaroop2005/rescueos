@@ -1,4 +1,5 @@
 import { sql } from './client'
+import { origin } from '../tms/client'
 import { type Connection, scope } from './intake'
 import { KnownError, manualOnly, type Access } from './case'
 import type {
@@ -254,7 +255,7 @@ export async function chat(ctx: Connection, tenant: string, id: string): Promise
      p.policy,c.state,${transcript}
    from ${join} left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
    where c.tenant=${tenant} and c.id=${id} and exists(
-     select from rescue.tenants where id=c.tenant and kind='demo'
+     select from rescue.tenants where id=c.tenant and kind='demo' and tms_origin=${origin}
    )`)
   if (!row) throw new KnownError('NOT_FOUND', 404)
   const s = await ctx.vault.open<State>(scope(tenant, id, 'state'), row.state)
