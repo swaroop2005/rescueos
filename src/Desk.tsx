@@ -86,6 +86,9 @@ export default function Desk() {
   const urgent = notifications.data?.total || 0
   const last = p?.lastSync
   const fresh = last && Date.now() - Date.parse(last) < 5 * 60000
+  const pending = p?.pendingWrites ?? 0
+  const blocked = p?.blockedWrites ?? 0
+  const writeAlert = pending + blocked > 0
   const close = () => show(null)
   const navigate = (to: string) => {
     close()
@@ -204,16 +207,24 @@ export default function Desk() {
             <kbd aria-hidden="true">{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
           </button>
           <div className="top-actions">
-            <button className={cn('live-dot', !fresh && 'stale')} onClick={() => show('sync')}>
+            <button
+              className={cn('live-dot', (!fresh || writeAlert) && 'stale')}
+              onClick={() => show('sync')}
+              aria-haspopup="dialog"
+            >
               <i />
               <span>
                 {import.meta.env.DEV && import.meta.env.VITE_SIMULATION
                   ? 'Simulated TMS'
-                  : fresh
-                    ? 'TMS connected'
-                    : last
+                  : !fresh
+                    ? last
                       ? 'Sync delayed'
-                      : 'Connecting'}
+                      : 'Connecting'
+                    : blocked
+                      ? 'Review writes'
+                      : pending
+                        ? 'Verifying updates'
+                        : 'Reports synced'}
               </span>
             </button>
             <span className="bar-sep" />
@@ -330,7 +341,7 @@ export default function Desk() {
         <div className="modal-content">
           <dl className="pair-list">
             <div>
-              <dt>Last successful sync</dt>
+              <dt>Last report sync</dt>
               <dd>{last ? stamp(last) + ' IST' : 'Pending'}</dd>
             </div>
             <div>
@@ -338,21 +349,34 @@ export default function Desk() {
               <dd>{p?.ticked ? stamp(p.ticked) + ' IST' : 'Pending'}</dd>
             </div>
             <div>
-              <dt>Polling cadence</dt>
-              <dd>Every minute</dd>
+              <dt>Last verified change</dt>
+              <dd>{p?.lastVerified ? stamp(p.lastVerified) + ' IST' : 'None yet'}</dd>
             </div>
             <div>
-              <dt>Test data</dt>
-              <dd>Synthetic shipments</dd>
+              <dt>Awaiting verification</dt>
+              <dd>{p ? count(pending) : '…'}</dd>
+            </div>
+            <div>
+              <dt>Blocked · needs review</dt>
+              <dd>{p ? count(blocked) : '…'}</dd>
             </div>
           </dl>
           <p className="note">
-            The scheduler checks for fresh reports, unsent reminders and unfinished TMS updates. No
-            real customers are contacted.
+            Reports sync every minute. Changes are checked separately for the cases you can see.
+            {writeAlert
+              ? ' Check the receipt before sending another request.'
+              : ' All shipments are fictional.'}
           </p>
-          <Button className="w-full" onClick={() => profile.refetch()} busy={profile.isFetching}>
-            <RefreshCw /> Refresh status
-          </Button>
+          <div className="stack">
+            {writeAlert && (
+              <Button variant="primary" onClick={() => navigate('/inbox?phase=unverified')}>
+                <InboxIcon /> View unverified writes
+              </Button>
+            )}
+            <Button className="w-full" onClick={() => profile.refetch()} busy={profile.isFetching}>
+              <RefreshCw /> Refresh status
+            </Button>
+          </div>
         </div>
       </Modal>
       <Modal

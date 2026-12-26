@@ -1,6 +1,7 @@
 // Manual, synthetic-only end-to-end check. Never use a real customer key here.
 import { strict as assert } from 'node:assert'
-import { TmsClient, origin } from '../server/tms/client'
+import { TmsClient } from '../server/tms/client'
+import { fixture } from './sandbox-fixture'
 import { allowedDate, businessDate } from '../server/agent/time'
 import type { Ndr, Shipment } from '../server/tms/types'
 
@@ -11,15 +12,15 @@ const headers = {
   'Content-Type': 'application/json',
   'User-Agent': 'RescueOS independent smoke / 1.0',
 }
-async function json<T>(path: string, body: unknown, key?: string) {
+async function json<T>(path: string, body: unknown) {
   const r = await fetch(path, {
     method: 'POST',
-    headers: { ...headers, ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+    headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(65000),
     redirect: 'error',
   })
-  if (!r.ok) throw new Error('HTTP ' + r.status)
+  if (!r.ok) throw new Error('Evaluator HTTP ' + r.status)
   return r.json() as Promise<T>
 }
 const createCase = (
@@ -27,21 +28,19 @@ const createCase = (
   language: string,
   reason: Ndr['reason_code'] = 'CUSTOMER_NOT_REACHABLE',
 ) =>
-  json<Ndr>(
-    origin + '/v1/sandbox/ndr',
-    { reason_code: reason, language, customer_name: 'Test recipient' },
+  fixture({
+    path: 'ndr',
     key,
-  )
+    data: { reason_code: reason, language, customer_name: 'Test recipient' },
+  })
 type Turn = { messages: { text: string }[] }
 // All cases use fictional data. Sandbox-created shipments can share a phone
 // within a tenant, so run STOP last, then check the response to another turn.
 async function otherOutcomes(base: string) {
-  const { api_key: key } = await json<{ api_key: string }>(origin + '/v1/sandbox/tenants', {
-    name: 'RescueOS multilingual smoke',
-  })
+  const key = await fixture({ path: 'tenants', data: { name: 'RescueOS multilingual smoke' } })
   const tms = new TmsClient(key, { reserve: async () => 0 })
   async function open(language: string, reason: Ndr['reason_code'], script: RegExp) {
-    const { awb } = await createCase(key, language, reason)
+    const awb = await createCase(key, language, reason)
     const r = await json<Turn & { conversation_id: string }>(base, { awb, tms_api_key: key })
     assert(script.test(r.messages[0]?.text ?? ''), 'Wrong opening script')
     const send = async (text: string) => {
@@ -111,10 +110,8 @@ async function otherOutcomes(base: string) {
 async function main() {
   const root = await fetch(url, { headers, signal: AbortSignal.timeout(10000) })
   assert(root.ok && root.headers.get('Content-Type')?.includes('text/html'), 'UI unavailable')
-  const { api_key } = await json<{ api_key: string }>(origin + '/v1/sandbox/tenants', {
-    name: 'RescueOS external smoke',
-  })
-  const { awb } = await createCase(api_key, 'hinglish')
+  const api_key = await fixture({ path: 'tenants', data: { name: 'RescueOS external smoke' } })
+  const awb = await createCase(api_key, 'hinglish')
   const base = new URL('/api/eval/conversations', url).href
   const start = () => json<Turn & { conversation_id: string }>(base, { awb, tms_api_key: api_key })
   const first = await start()
@@ -167,7 +164,7 @@ async function main() {
     },
   })
   const receipt = await lossy.apply(
-    second.awb,
+    second,
     { kind: 'reattempt', payload: { date, slot: 'afternoon', note: 'Synthetic recovery check' } },
     crypto.randomUUID(),
   )
@@ -183,7 +180,8 @@ async function main() {
 main().catch((e) => {
   // Error text from arbitrary upstream services can include real data.
   console.error(
-    e instanceof Error && /^(HTTP \d+|[A-Za-z ,.-]{1,80})$/.test(e.message)
+    e instanceof Error &&
+      /^((Evaluator|Sandbox (tenants|ndr)) HTTP \d{3}|[A-Za-z ,.-]{1,80})$/.test(e.message)
       ? e.message
       : 'External check failed',
   )

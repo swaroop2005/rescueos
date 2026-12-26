@@ -81,6 +81,7 @@ sequenceDiagram
   end
 ```
 
+- **During an outage**, a second plain confirmation leaves a pending operation alone. A correction routes the case to a person, and the dispatch guard checks ownership again. A blocked action prevents handback to the assistant. The status panel and **Unverified writes** queue apply the same viewer permissions. Opt-outs continue to suppress local messages even if the remote change is delayed.
 - **Before writing**, the [client](../server/tms/client.ts) checks the shipment for a conflicting disposition. A fresh request matching an existing change goes to review. STOP bypasses this preliminary read. The [dispatch guard](../server/db/actions.ts) checks consent, owner, policy, lease, date and prior final actions before sending.
 - **On uncertainty**, re-read the AWB. A retry uses the persisted UUID and the same payload. Reads use bounded exponential backoff and jitter. A database-backed rolling window coordinates up to 30 requests per minute per key, with a lower background ceiling of 20. A 429 pauses all replicas for that key according to Retry-After.
 - **After a crash**, the next scheduler can reclaim an expired operation lease and read the TMS before resending. Unfinished operations use bounded retries. A prolonged failure becomes visible as blocked. The sandbox's idempotency guarantee is essential. No transaction spans Postgres and the TMS, and local cancellation cannot recall a POST already accepted by the courier.

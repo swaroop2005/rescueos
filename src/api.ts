@@ -41,8 +41,7 @@ const friendly: Record<string, string> = {
   LINK_EXPIRED: 'This private link has expired or was already used.',
   PRIVATE_CHAT: 'Open a fresh customer link from the inbox.',
   SESSION_EXPIRED: 'The desk session expired. Refresh the page to continue.',
-  MANUAL_ONLY:
-    'Another report or a final booking needs a person. Review the timeline and resolve manually.',
+  MANUAL_ONLY: 'This shipment needs a person. Review the TMS timeline and resolve manually.',
   REFRESH_CASE: 'The conversation changed. Refresh and try again.',
   TURN_IN_PROGRESS: 'The previous message is still processing. Please wait.',
   CLOSED: 'This case is already closed.',

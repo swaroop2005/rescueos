@@ -35,6 +35,7 @@ export interface Receipt {
   kind: ActionKind
   status: 'verified' | 'blocked' | 'pending' | 'sending' | 'cancelled'
   attempts: number
+  nextTry?: string | null
   created: string
   verified?: string
   approval: string
@@ -117,6 +118,9 @@ export interface Profile {
   ticked?: string
   lastSync?: string
   lastSuccess?: string
+  pendingWrites?: number
+  blockedWrites?: number
+  lastVerified?: string | null
 }
 export interface ChatState {
   id: string

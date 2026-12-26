@@ -67,8 +67,10 @@ export async function turn(
   }
   if (row.leased) throw new KnownError('TURN_IN_PROGRESS', 409)
   if (row.phase === 'closed') return messages()
-  // A repeated positive confirmation after a terminal state is a read, never a new booking.
-  if (row.phase === 'resolved' && command(normalize(text)).yes) return messages()
+  // An unqualified repeat must neither book again nor interrupt reconciliation.
+  // Corrections and questions still pause automation for the operator below.
+  if ((row.phase === 'resolved' || row.phase === 'syncing') && command(normalize(text)).yes)
+    return messages()
   const lock = await claim(
     ctx,
     row,

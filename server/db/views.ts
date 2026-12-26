@@ -66,9 +66,15 @@ const fields = (
 const join = sql`rescue.conversations c join rescue.shipments s using(tenant,awb) join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr`
 const within = (days: number) =>
   days ? sql`e.failed_at>=now()-${days}*interval '1 day'` : sql`true`
+// Use the same definition on the status panel and in the queue. A blocked
+// opt-out still needs a transport check even though the chat is already silent.
+const pendingWrite = sql`w.status in ('pending','sending')`
+const blockedWrite = sql`w.status='blocked' and (c.phase='human' or w.kind='opt-out')`
 const statuses: Record<string, ReturnType<typeof sql>> = {
   all: sql`true`,
   disputed,
+  unverified: sql`exists(select from rescue.actions w where w.tenant=c.tenant and
+    w.conversation=c.id and (${pendingWrite} or (${blockedWrite})))`,
   contacted,
   attention: sql`c.phase='human' and c.owner is null`,
   active: sql`c.phase in ('active','review','syncing')`,
@@ -189,6 +195,7 @@ export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conv
      ) j),'[]') as journal,
      coalesce((select json_agg(w) from (
        select id,kind,attempts,status,created_at as created,verified_at as verified,
+       case when status='pending' then next_try end as "nextTry",
        approved_message::text as approval,payload,error_code as error,evidence->>'event' as event,
        evidence->>'at' as "eventAt",(evidence->>'count')::int as "eventCount"
        from rescue.actions where tenant=c.tenant and conversation=c.id order by created_at desc
@@ -277,9 +284,23 @@ export async function profile(ctx: Connection, a: Desk) {
   const configs = await ctx.db.rows<{ brand: string; policy: Policy }>(
     sql`select brand,policy from rescue.brand_policies where tenant=${a.tenant}`,
   )
-  const clock = await ctx.db.one(
-    sql`select last_sync as "lastSync",ticked_at as ticked,succeeded_at as "lastSuccess" from rescue.tenants t left join rescue.scheduler on name='main' where id=${a.tenant}`,
-  )
+  const clock = await ctx.db.one<{
+    lastSync: string | null
+    ticked: string | null
+    lastSuccess: string | null
+    pendingWrites: number
+    blockedWrites: number
+    lastVerified: string | null
+  }>(sql`
+    select t.last_sync as "lastSync",s.ticked_at as ticked,s.succeeded_at as "lastSuccess",writes.*
+    from rescue.tenants t left join rescue.scheduler s on s.name='main'
+    cross join lateral (
+      select count(*) filter(where ${pendingWrite})::int as "pendingWrites",
+       count(*) filter(where ${blockedWrite})::int as "blockedWrites",
+       max(w.verified_at) filter(where w.status='verified') as "lastVerified"
+      from rescue.actions w join rescue.conversations c on c.tenant=w.tenant and c.id=w.conversation
+      where w.tenant=t.id and ${visible(a)}
+    ) writes where t.id=${a.tenant}`)
   const policies = Object.fromEntries(
     brands.map((b) => [b, policyFor(b, configs.find((i) => i.brand === b)?.policy)]),
   )

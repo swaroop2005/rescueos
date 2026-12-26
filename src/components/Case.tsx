@@ -157,6 +157,16 @@ function Proof({ op, c }: { op: Receipt; c: Conversation }) {
       </div>
       <strong>{good ? outcomeNames[op.kind] : humanize(op.kind)}</strong>
       <p>{op.summary}</p>
+      {!good && (
+        <p className="mt-2">
+          {op.kind === 'opt-out' && 'Messages are stopped here. '}
+          {op.status === 'blocked'
+            ? 'Automatic checks stopped. Compare the approved request with the TMS timeline before acting.'
+            : op.status === 'cancelled'
+              ? 'No more attempts. Check for any earlier changes in the TMS.'
+              : 'Awaiting TMS confirmation. Please don’t submit this request again.'}
+        </p>
+      )}
       <button onClick={() => set(!expanded)} aria-expanded={expanded}>
         {expanded ? 'Hide details' : 'View evidence'}
         <ChevronDown className={cn(expanded && 'flipped')} />
@@ -186,10 +196,22 @@ function Proof({ op, c }: { op: Receipt; c: Conversation }) {
           )}
           <dt>{good ? 'Verified' : 'Requested'} at</dt>
           <dd>{stamp(op.verified ?? op.created)} IST</dd>
+          {op.status === 'pending' && op.nextTry && (
+            <>
+              <dt>Next check eligible from</dt>
+              <dd>{stamp(op.nextTry)} IST</dd>
+            </>
+          )}
           <dt>Verification time · worker attempts</dt>
           <dd>
-            {elapsed === null ? 'Pending' : elapsed < 1 ? 'Under 1s' : duration(elapsed)} ·{' '}
-            {op.attempts}
+            {elapsed === null
+              ? op.status === 'blocked' || op.status === 'cancelled'
+                ? 'Stopped'
+                : 'Pending'
+              : elapsed < 1
+                ? 'Under 1s'
+                : duration(elapsed)}{' '}
+            · {op.attempts}
           </dd>
           <dt>Est. AI cost for this chat</dt>
           <dd>₹{estimated.toFixed(4)}</dd>

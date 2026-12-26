@@ -327,6 +327,8 @@ it('recovers an accepted booking after verification went offline and the worker 
   const answer = await turn(ctx, id, access, 'yes')
   expect(answer.messages[0]?.text).not.toContain('scheduled for')
   expect((await load(ctx, id, access)).phase).toBe('syncing')
+  expect(await turn(other, id, access, 'Yes, correct')).toEqual({ messages: [] })
+  expect((await load(ctx, id, access)).phase).toBe('syncing')
   const [action] = await ctx.db.rows<{ id: string; status: string; attempts: number }>(
     sql`update rescue.actions set next_try=now()-interval '1 minute' where conversation=${id} returning id,status,attempts`,
   )
@@ -764,6 +766,9 @@ it('stops contact immediately when the TMS throttles an opt-out and safely syncs
   expect(before.item.phase).toBe('opted_out')
   expect(before.receipts).toHaveLength(1)
   expect(before.receipts[0]).toMatchObject({ kind: 'opt-out', status: 'pending' })
+  expect(Date.parse(before.receipts[0]!.nextTry!)).toBeGreaterThan(Date.now() + 165000)
+  const needsSync = listQuery.parse({ phase: 'unverified', search: 'X-SUPPRESS-NOW' })
+  expect((await list(ctx, admin, needsSync)).total).toBe(1)
   expect(await reserve(other.db, 'tms:' + tenant, 30)).toBeGreaterThan(170000)
   expect(tms.writes.size).toBe(0)
   expect((await turn(other, id, guest, 'Yes')).messages).toHaveLength(0)
@@ -783,6 +788,8 @@ it('stops contact immediately when the TMS throttles an opt-out and safely syncs
   const after = await info(id)
   expect(after.messages).toHaveLength(before.messages.length)
   expect(after.receipts[0]?.status).toBe('verified')
+  expect(after.receipts[0]?.nextTry).toBeNull()
+  expect((await list(ctx, admin, needsSync)).total).toBe(0)
   expect(after.item.phase).toBe('opted_out')
   expect(await tick(ctx)).toMatchObject({ recovery: 0 })
 })
@@ -821,4 +828,85 @@ it('gives a bounded retry time on the demo and accepts only authenticated STOP d
   const final = await info(id)
   expect(final.item.phase).toBe('opted_out')
   expect(final.receipts[0]?.status).toBe('verified')
+})
+
+it('surfaces a write outage only to authorised viewers and prevents a second booking', async () => {
+  const id = await testCase('X-OUTAGE')
+  await invite(ctx, guest, id)
+  const filter = listQuery.parse({ phase: 'unverified', search: 'X-OUTAGE' })
+  const before = await profile(ctx, guest)
+  const elsewhere = await profile(ctx, operator)
+  const metrics = await snapshot(ctx, guest, { days: 0, brand: '' })
+  const sent: (string | null)[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST' && String(input).endsWith('/reattempt')) {
+      sent.push(new Headers(init.headers).get('Idempotency-Key'))
+      return new Response(null, { status: 500 })
+    }
+    return tms.send(input, init)
+  })
+  await turn(ctx, id, guest, date + ' morning')
+  const waiting = await turn(ctx, id, guest, 'Yes, correct')
+  expect(waiting.messages[0]?.text).toContain('still checking')
+  const pending = await info(id)
+  expect(pending.item.phase).toBe('syncing')
+  expect(pending.receipts[0]!.status).toBe('pending')
+  expect((await profile(ctx, guest)).pendingWrites).toBe(before.pendingWrites! + 1)
+  expect((await profile(other, operator)).pendingWrites).toBe(elsewhere.pendingWrites)
+  expect((await list(ctx, guest, filter)).total).toBe(1)
+  expect((await list(other, operator, filter)).total).toBe(0)
+  expect(await turn(other, id, guest, 'yes')).toEqual({ messages: [] })
+  expect((await info(id)).item.phase).toBe('syncing')
+
+  for (let i = 2; i <= 5; i++) {
+    // Advance the simulated minute, including the shared TMS request window.
+    await ctx.db.rows(sql`delete from rescue.request_windows where bucket=${'tms:' + tenant}`)
+    await ctx.db.rows(
+      sql`update rescue.actions set next_try=now()-interval '1 second' where conversation=${id}`,
+    )
+    expect(await tick(other)).toMatchObject({ recovery: 1 })
+  }
+  const final = await info(id)
+  expect(final.receipts).toHaveLength(1)
+  expect(final.receipts[0]).toMatchObject({ status: 'blocked', attempts: 5, nextTry: null })
+  expect(final.item.phase).toBe('human')
+  expect(final.manualOnly).toBe(true)
+  expect(new Set(sent)).toEqual(new Set([final.receipts[0]!.id]))
+  expect(final.messages.filter((m) => m.text.includes('still checking'))).toHaveLength(1)
+  expect(final.messages.at(-1)!.text).toContain('delivery team')
+  expect((await profile(other, operator)).blockedWrites).toBe(elsewhere.blockedWrites)
+  expect((await profile(ctx, guest)).blockedWrites).toBe(before.blockedWrites! + 1)
+  expect((await list(ctx, admin, filter)).total).toBe(1)
+  await operate(ctx, guest, id, { action: 'take' })
+  await expect(operate(ctx, guest, id, { action: 'release' })).rejects.toThrow('MANUAL_ONLY')
+  await operate(ctx, guest, id, { action: 'resolve' })
+  expect((await list(ctx, guest, filter)).total).toBe(0)
+  expect((await profile(ctx, guest)).blockedWrites).toBe(before.blockedWrites)
+  expect((await snapshot(ctx, guest, { days: 0, brand: '' })).positive).toBe(metrics.positive)
+  expect(tms.writes.size).toBe(0)
+}, 30000)
+
+it('distinguishes an edit from a duplicate confirmation while a booking is paused', async () => {
+  const id = await testCase('X-THROTTLED-EDIT')
+  await invite(ctx, guest, id)
+  await turn(ctx, id, guest, date + ' morning')
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/reattempt'))
+      return new Response(null, { status: 429, headers: { 'Retry-After': '180' } })
+    return tms.send(input, init)
+  })
+  await turn(ctx, id, guest, 'Yes')
+  expect((await info(id)).receipts[0]?.status).toBe('pending')
+  await turn(ctx, id, guest, 'Yes but actually make it evening')
+  expect((await info(id)).item.phase).toBe('human')
+  await ctx.db.rows(sql`delete from rescue.request_windows where bucket=${'tms:' + tenant}`)
+  await ctx.db.rows(
+    sql`update rescue.actions set next_try=now()-interval '1 second' where conversation=${id}`,
+  )
+  vi.stubGlobal('fetch', tms.send)
+  expect(await tick(other)).toMatchObject({ recovery: 1 })
+  const final = await info(id)
+  expect(final.receipts[0]?.status).toBe('cancelled')
+  expect(final.item.phase).toBe('human')
+  expect(tms.writes.size).toBe(0)
 })

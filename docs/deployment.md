@@ -94,7 +94,9 @@ Free plan allowances can change. As checked on 26 Dec 2026 IST, [Workers](https:
 |---|---|
 | Health check fails | Check database activity, Hyperdrive TLS, schema permissions and Worker bindings. Health verifies a DB read only. |
 | Old last sync | Inspect the schedule and `rescue.scheduler`. Check the last successful tick and the demo credential. Allow Retry-After to expire. |
-| Operation remains pending | Inspect the original operation ID, its timeline and current TMS state. Let the scheduler reconcile it. Never create a new operation to retry an uncertain booking. |
+| Operation remains pending | Open the transport status at the top right, then **View unverified writes**. Inspect the original operation ID, next check time, timeline and current TMS state. Let the scheduler reconcile it. Never create a new operation to retry an uncertain booking. |
+| TMS reads work but changes are blocked | Report polling and write verification are independent. Check **Unverified writes** in the inbox. After automatic checks stop, verify the TMS externally, compare the accepted payload with consent and resolve manually. A blocked opt-out still suppresses chat locally. |
+| Cloud check reports a sandbox setup error | The smoke run creates a tenant and synthetic failures on the supplied service. Only this setup retries HTTP 429 and 5xx with a limited wait and one key per fixture. Failures on an evaluator call fail the check immediately. Re-run the cloud check after service recovers, keeping the previous evidence. |
 | Inference unavailable | Inspect provider quotas and private binding. The local path still handles clear instructions. Route ambiguity to the desk. |
 | A regression after rollout | Identify the previous working version with `npx wrangler deployments list -c wrangler.local.jsonc`. Restore it using `npx wrangler rollback VERSION_ID -c wrangler.local.jsonc`. Use the MCP config for a private Worker regression. Keep compatible migrations in place and rerun smoke checks. |
 

@@ -55,7 +55,11 @@ test('retries a missing lazy chunk once after a deployment', async ({ page }) =>
 test('brand, issue and status filter, shipment drawer, private role limits', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('.stat')).toHaveCount(4)
-  await choose(page, 'Filter by brand', 'boAt')
+  await pick(page, 'Filter by brand').click()
+  const lastBrand = page.getByRole('option', { name: 'boAt', exact: true })
+  // At desktop height the last option must fit clear of the scroll control.
+  await expect(lastBrand).toBeInViewport({ ratio: 0.98 })
+  await lastBrand.click()
   await btn(page, 'Pilot scorecard').click()
   await expect(page.getByRole('dialog')).toContainText('boAt · All time')
   await expect(page.getByRole('dialog')).toContainText('Oldest unresolved failure')
@@ -149,6 +153,39 @@ test('demo shows a server-directed cooldown without retrying or losing selection
   expect(requests).toBe(1)
 })
 
+test('shows a verified read separately from delayed writes and opens the review queue', async ({
+  page,
+}) => {
+  // Simulate the failure counters only. Keep the actual inbox and permission checks.
+  await page.route('**/api/desk/profile', async (route) => {
+    const response = await route.fetch()
+    const profile = await response.json()
+    await route.fulfill({
+      response,
+      json: { ...profile, lastSync: new Date().toISOString(), pendingWrites: 2, blockedWrites: 1 },
+    })
+  })
+  await page.goto('/')
+  await expect(page.locator('.stat')).toHaveCount(4)
+  const status = page.locator('.live-dot')
+  await expect(status).toHaveClass(/stale/)
+  await status.click()
+  const dialog = page.getByRole('dialog', { name: 'Transport system' })
+  await expect(dialog).toContainText('Last report sync')
+  await expect(dialog).toContainText('Last verified change')
+  await expect(
+    dialog.locator('dt').filter({ hasText: 'Awaiting verification' }).locator('..').locator('dd'),
+  ).toHaveText('2')
+  await expect(
+    dialog.locator('dt').filter({ hasText: 'needs review' }).locator('..').locator('dd'),
+  ).toHaveText('1')
+  await accessibility(page)
+  await btn(page, 'View unverified writes').click()
+  await expect(pick(page, 'Queue')).toContainText('Unverified writes')
+  await expect(page).toHaveURL(/inbox\?phase=unverified/)
+  await expect(page.locator('.queue-items')).not.toContainText('unavailable')
+})
+
 test.describe('Synthetic sandbox writes', () => {
   test.skip(
     !process.env.SYNTHETIC_WRITES,
@@ -233,9 +270,11 @@ test.describe('Synthetic sandbox writes', () => {
     const opened = context.waitForEvent('page')
     await page.getByRole('link', { name: 'Open in new tab' }).click()
     const chat = await opened
+    await chat.bringToFront()
     await chat.setViewportSize({ width: 386, height: 830 })
     await expect(chat.locator('.customer-body')).toBeVisible()
     await send(chat, 'Please connect me to a human')
+    await page.bringToFront()
     await btn(page, 'Back to desk').click()
     const id = new URL(page.url()).pathname.split('/').at(-1)
     const active = await (await page.request.get('/api/desk/cases/' + id)).json()
@@ -247,23 +286,29 @@ test.describe('Synthetic sandbox writes', () => {
     expect(new URL(page.url()).pathname.endsWith('/' + id)).toBe(true)
     const input = page.getByRole('textbox', { name: 'Operator reply' })
     await expect(input).toBeVisible()
+    await chat.bringToFront()
     await expect(chat.locator('.support-note')).toContainText('A person')
     await send(chat, 'Can somebody help me?')
+    await page.bringToFront()
     await expect(page.locator('.thread-body')).toContainText('Can somebody help me?')
     await input.fill('I promise a discount')
     await btn(page, 'Send operator reply').click()
     await expect(page.getByText(/Remove financial promises/)).toBeVisible()
     await input.fill('I can help with the delivery time.')
     await btn(page, 'Send operator reply').click()
+    await chat.bringToFront()
     await expect(chat.locator('.customer-log')).toContainText('I can help with the delivery time.')
     await expect(chat.locator('.customer-log')).not.toContainText('discount')
+    await page.bringToFront()
     await btn(page, 'Hand back').click()
+    await chat.bringToFront()
     await expect(chat.locator('.customer-log')).toContainText('assistant is back')
     await btn(chat, 'Stop messages').click()
     await btn(chat, 'STOP').click()
     await expect(chat.getByText('Messages stopped', { exact: true })).toBeVisible({
       timeout: 80000,
     })
+    await page.bringToFront()
     await expect(page.locator('.thread-foot')).toContainText('Opted out')
     await expect(btn(page, 'Take over')).toHaveCount(0)
   })

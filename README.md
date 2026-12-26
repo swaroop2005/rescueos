@@ -35,6 +35,8 @@ The public workspace contains 2,000 synthetic reports and actual sandbox writes.
 | [Agent lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) | How did each language and expected outcome perform? What was the model cost? Open a redacted scenario trace. |
 | [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings) | Which actions, languages, tone and reminder settings does this brand allow? |
 
+The status indicator separates **report sync** from **write verification**. If a write is delayed, open **Transport system → View unverified writes** or choose **Unverified writes** in the inbox. The receipt shows when another check is eligible. A blocked write requires human review. Keep the original operation ID and check the courier timeline before trying to change the shipment again.
+
 A **recovery** is a unique contacted shipment whose conversation ends with a verified reattempt, address fix or prepaid request. Returns, opt-outs, handoffs, unverified requests and manual closures do not qualify. A payment link can still be unpaid. The sandbox lacks completed delivery scans and a full COD denominator. The product cannot measure actual delivery lift or causal freight savings from these reports.
 
 ## Judge contract

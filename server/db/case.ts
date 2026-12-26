@@ -49,7 +49,7 @@ export type Loaded = CaseRow & { snapshot: State; info: CaseInfo }
 export const manualOnly = sql`(
   exists(select from rescue.related_reports x where x.tenant=c.tenant and x.conversation=c.id and x.requires_review)
   or exists(select from rescue.actions x where x.tenant=c.tenant and x.conversation=c.id
-    and x.status='verified' and x.kind in ('reattempt','rto'))
+    and (x.status='blocked' or (x.status='verified' and x.kind in ('reattempt','rto'))))
 )`
 export async function load(ctx: Connection, id: string, access: Access): Promise<Loaded> {
   const criteria =

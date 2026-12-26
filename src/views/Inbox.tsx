@@ -54,6 +54,7 @@ const queueOptions = [
   ['engaged', 'Replied · needs agent'],
   ['attention', 'Needs attention'],
   ['disputed', 'Disputed reports'],
+  ['unverified', 'Unverified writes'],
   ['mine', 'Assigned to me'],
   ['active', 'In progress'],
   ['waiting', 'Awaiting reply'],
