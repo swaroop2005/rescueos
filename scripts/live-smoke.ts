@@ -122,6 +122,17 @@ async function main() {
   const now = Date.now()
   const day = allowedDate(businessDate(now, 1), now) ? 1 : 2
   const date = businessDate(now, day)
+  // A real but unavailable day and an impossible date need different answers.
+  // Retain the time through both, then accept just the number of an offered day.
+  const late = await reply(`${businessDate(now, 4)} afternoon?`)
+  assert(late.messages[0]?.text.includes('latest day'), 'Expected scheduling horizon')
+  const impossible = await reply('32nd December?')
+  assert(impossible.messages[0]?.text.includes('calendar'), 'Expected calendar correction')
+  const bare = await reply(String(Number(date.slice(-2))))
+  assert(
+    bare.messages[0]?.text.includes(displayDate(date, 'en') + ' · afternoon (IST)'),
+    'Lost previous time',
+  )
   const short = await reply(`${Number(date.slice(-2))} afternoon?`)
   const review = short.messages[0]?.text
   assert(
