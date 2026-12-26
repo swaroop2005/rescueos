@@ -2,6 +2,8 @@
 
 The [pilot pack](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip), the kickoff transcript and the [sandbox contract](https://d2fx6o52qv8n2b.cloudfront.net/) are the primary sources for this implementation. The pack is supplied separately by the organiser. It is excluded from Git, the web assets and model training.
 
+The [interface guide](design.md) connects the design references to specific controls, keyboard behaviour and phone layouts.
+
 ## Product decisions
 
 [Delhivery SmartNDR](https://help.delhivery.com/docs/smartndr) already describes outreach through several channels, automated recommendations and scoring. A useful pilot question is how an operator could explain or challenge a specific booking in under a minute. RescueOS puts the customer's correction, approved version, submitted action and read-back together. It uses this contest's synthetic **Dellivery** API. It has no access to Delhivery production systems. The sandbox's explicit return confirmation differs from real identity verification and cancellation procedures.

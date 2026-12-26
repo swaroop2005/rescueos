@@ -1,8 +1,15 @@
-import { forwardRef, type ReactNode, type ComponentProps } from 'react'
+import {
+  useLayoutEffect,
+  useState,
+  useRef,
+  forwardRef,
+  type ReactNode,
+  type ComponentProps,
+} from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { Dialog, Select, Tooltip } from 'radix-ui'
+import { Dialog, Popover, Select, Tooltip } from 'radix-ui'
 import {
   Check,
   ChevronDown,
@@ -15,6 +22,7 @@ import {
   X,
   LoaderCircle,
 } from 'lucide-react'
+import { useMedia } from '../useMedia'
 import { initials, phaseNames, languages } from '../format'
 import type { CaseListItem } from '../../shared/console'
 import { reasons } from '../../shared/domain'
@@ -43,6 +51,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       type="button"
       {...props}
       className={cn(button({ variant, size }), className)}
+      aria-busy={busy || undefined}
       disabled={busy || props.disabled}
     >
       {busy ? <LoaderCircle className="spin" aria-label="Working" /> : null}
@@ -64,12 +73,29 @@ export function Tip({ text, children }: { text: string; children: ReactNode }) {
   )
 }
 export function Help({ children }: { children: string }) {
+  const touch = useMedia('(hover: none), (pointer: coarse)')
+  const button = (
+    <button type="button" className="help" aria-label={children}>
+      <Info size={14} />
+    </button>
+  )
+  if (!touch) return <Tip text={children}>{button}</Tip>
   return (
-    <Tip text={children}>
-      <button className="help" aria-label={children}>
-        <Info size={14} />
-      </button>
-    </Tip>
+    <Popover.Root>
+      <Popover.Trigger asChild>{button}</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={7}
+          collisionPadding={12}
+          side="top"
+          className="tip"
+          aria-label="Explanation"
+        >
+          {children}
+          <Popover.Arrow />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 export type Option = { label: string; value: string; icon?: ReactNode }
@@ -90,13 +116,28 @@ export function Picker({
   className?: string
   disabled?: boolean
 }) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => {
+    if (!open) return
+    // The listbox lives in a portal. Inert prevents focus from falling through
+    // to the region hidden by the open picker, including on mobile browsers.
+    const parent = trigger.current?.closest<HTMLElement>('[role="dialog"],.desk,#root')
+    if (!parent || parent.inert) return
+    parent.inert = true
+    return () => {
+      parent.inert = false
+    }
+  }, [open])
   return (
     <Select.Root
+      open={open}
+      onOpenChange={setOpen}
       value={value || '__all'}
       onValueChange={(v) => onChange(v === '__all' ? '' : v)}
       disabled={disabled}
     >
-      <Select.Trigger className={cn('picker', className)} aria-label={label}>
+      <Select.Trigger ref={trigger} className={cn('picker', className)} aria-label={label}>
         {icon}
         <Select.Value />
         <Select.Icon>
@@ -154,11 +195,38 @@ export function Modal({
   className?: string
   side?: boolean
 }) {
+  // Controlled dialogs can have multiple launchers, including menu items.
+  // Return keyboard users to a connected launcher unless another dialog took over.
+  const origin = useRef<HTMLElement | null>(null)
   return (
     <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content className={cn('modal', side && 'side-modal', className)}>
+        <Dialog.Content
+          className={cn('modal', side && 'side-modal', className)}
+          onOpenAutoFocus={() => {
+            const active = document.activeElement
+            origin.current = active instanceof HTMLElement ? active : null
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault()
+            const opener = origin.current
+            if (!opener?.isConnected) return
+            const dialog = document.querySelector('[role="dialog"][data-state="open"]')
+            if (dialog && !dialog.contains(opener)) return
+            // Radix dispatches this event after unmount. Do not move the user
+            // back if they have already navigated to another live control.
+            const active = document.activeElement
+            if (
+              active &&
+              active !== document.body &&
+              active.isConnected &&
+              !active.closest('[data-state="closed"]')
+            )
+              return
+            opener.focus({ preventScroll: true })
+          }}
+        >
           <section className="modal-head">
             <div>
               <Dialog.Title>{title}</Dialog.Title>
@@ -219,9 +287,8 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
   )
 }
 export function Avatar({ name, small = false }: { name: string; small?: boolean }) {
-  const seed = name.charCodeAt(0) + name.charCodeAt(name.length - 2)
   return (
-    <span aria-hidden className={cn('avatar', 'tint-' + (seed % 6), small && 'avatar-sm')}>
+    <span aria-hidden className={cn('avatar', small && 'avatar-sm')}>
       {initials(name)}
     </span>
   )

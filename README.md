@@ -6,7 +6,7 @@
 
 RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A non-delivery report (NDR) opens a private, WhatsApp-style web conversation. A customer can change the delivery window, correct an address and landmark, switch from cash to prepaid, request a return or ask for a person. The same service handles the two evaluator endpoints.
 
-[Architecture](docs/architecture.md) · [Test evidence](docs/verification.md) · [Deployment and rollback](docs/deployment.md) · [Research and references](docs/references.md)
+[Architecture](docs/architecture.md) · [Interface guide](docs/design.md) · [Test evidence](docs/verification.md) · [Deployment and rollback](docs/deployment.md) · [Research and references](docs/references.md)
 
 <p>
   <a href="docs/demo/customer.png"><img alt="The customer changes morning to evening in Hindi and sees the revised booking before confirmation." width="25%" src="docs/demo/customer.png"></a>
@@ -34,6 +34,8 @@ The public workspace contains 2,000 synthetic reports and actual sandbox writes.
 | [Shipments](https://rescueos.swaroopchandraponnada999.workers.dev/shipments) | Which AWBs match a brand, issue, language, attempt or status? What did the courier report? |
 | [Agent lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) | How did each language and expected outcome perform? What was the model cost? Open a redacted scenario trace. |
 | [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings) | Which actions, languages, tone and reminder settings does this brand allow? |
+
+Press **Ctrl/⌘ + K** to find a shipment. **Saved views** on Shipments remembers filter choices and sort order on this device. Search text and shipment IDs stay out of saved views. In **Agent lab**, pick a language and outcome together by selecting a cell in the coverage table. Select **Operator → Demo guide** for the short walkthrough.
 
 The status indicator separates **report sync** from **write verification**. If a write is delayed, open **Transport system → View unverified writes** or choose **Unverified writes** in the inbox. The receipt shows when another check is eligible. A blocked write requires human review. Keep the original operation ID and check the courier timeline before trying to change the shipment again.
 

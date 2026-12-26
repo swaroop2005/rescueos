@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Bell,
+  X,
   CalendarClock,
   Check,
   ChevronDown,
@@ -17,23 +18,20 @@ import {
   MessageCircle,
   MessageSquarePlus,
   Package,
-  PanelLeft,
   PhoneOff,
   RefreshCw,
   Search,
   Settings2,
   ShieldCheck,
-  Truck,
   UserRoundX,
   Wallet,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { cn, Avatar, Button, Empty, Failed, Loading, Modal } from './components/ui'
-import { ParcelRoute } from './components/Illustration'
+import { cn, Avatar, Button, Empty, Failed, Loading, Modal, Tip } from './components/ui'
+import { DropdownMenu } from 'radix-ui'
 import {
   cache,
   go,
-  notifyError,
   openCase,
   request,
   RequestError,
@@ -76,8 +74,12 @@ export default function Desk() {
   const path = '/' + (location.pathname.split('/')[1] || '')
   const active = routes.find((r) => r.path === path)
   const [pane, show] = useState<Pane>(null)
-  const [compact, setCompact] = useState(() => localStorage.getItem('compact') === '1')
-  const small = useMedia('(max-width: 950px)')
+  const small = useMedia('(max-width: 990px)')
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const openFromMenu = (to: Pane) => {
+    menuTrigger.current?.focus({ preventScroll: true })
+    show(to)
+  }
   const [link, setLink] = useState<LinkReply>()
   const [redeemed, ready] = useState(false)
   const profile = useProfile()
@@ -105,7 +107,13 @@ export default function Desk() {
   }, [path])
   useEffect(() => {
     function handler(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === 'k' &&
+        !document.querySelector(
+          ':is([role="dialog"], [role="menu"], [role="listbox"]):not([data-state="closed"])',
+        )
+      ) {
         e.preventDefault()
         show('search')
       }
@@ -113,175 +121,215 @@ export default function Desk() {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [])
-  const nav = (
-    <>
-      <button className="wordmark" aria-label="RescueOS overview" onClick={() => navigate('/')}>
-        <img alt="" width="36" height="36" src="/mark.svg" />
-        <span>
-          Rescue<span>OS</span>
-        </span>
-      </button>
-      <nav aria-label="Main navigation">
-        {['Workspace', 'Tools'].map((group, i) => (
-          <div className="nav-group" key={group}>
-            <p>{group}</p>
-            {routes.slice(i ? 3 : 0, i ? 5 : 3).map(({ path: to, name, icon: Icon }) => (
-              <a
-                key={to}
-                href={to}
-                title={compact ? name : undefined}
-                aria-label={compact && !small ? name : undefined}
-                aria-current={to === path ? 'page' : undefined}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey) return
-                  e.preventDefault()
-                  navigate(to)
-                }}
-              >
-                <Icon />
-                <span>{name}</span>
-                {to === '/inbox' && urgent > 0 ? (
-                  <small>
-                    {urgent}
-                    <span className="sr-only"> agent requests</span>
-                  </small>
-                ) : null}
-              </a>
-            ))}
-          </div>
-        ))}
-      </nav>
-      <div className="side-bottom">
-        <button className="guide-card" onClick={() => show('guide')}>
-          <ParcelRoute />
-          <span className="guide-title">Explore the sandbox</span>
-          <span className="guide-link">
-            View demo guide <ChevronRight size={14} />
-          </span>
-        </button>
-        <button className="help-nav" onClick={() => show('guide')} aria-label="Demo guide">
-          <CircleHelp size={18} />
-        </button>
-        <div className="switcher">
-          <span className="org-mark">
-            <Truck size={19} />
-          </span>
-          <div>
-            <strong>Dellivery</strong>
-            <span>
-              {import.meta.env.DEV && import.meta.env.VITE_SIMULATION
-                ? 'Local simulation'
-                : 'Sandbox workspace'}
-            </span>
-          </div>
-        </div>
-      </div>
-    </>
+  const mark = (
+    <a
+      className="wordmark"
+      href="/"
+      aria-label="RescueOS overview"
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return
+        e.preventDefault()
+        navigate('/')
+      }}
+    >
+      <img src="/mark.svg" width="30" height="30" alt="" />
+      RescueOS
+    </a>
   )
+  const nav = (
+    <nav aria-label="Main navigation" className="routes">
+      {routes.map(({ path: to, name, icon: Icon }) => (
+        <a
+          key={to}
+          href={to}
+          aria-current={to === path ? 'page' : undefined}
+          onClick={(e) => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return
+            e.preventDefault()
+            navigate(to)
+          }}
+        >
+          {small && <Icon />}
+          {name}
+          {to === '/inbox' && urgent > 0 && (
+            <small>
+              {count(urgent)}
+              <span className="sr-only"> agent requests</span>
+            </small>
+          )}
+        </a>
+      ))}
+    </nav>
+  )
+  useEffect(() => {
+    if (!small && pane === 'nav') show(null)
+  }, [small, pane])
   const pageProps = { profile: p!, start: () => show('try'), preview }
+  const syncStatus =
+    import.meta.env.DEV && import.meta.env.VITE_SIMULATION
+      ? 'Simulated TMS'
+      : !fresh
+        ? last
+          ? 'Sync delayed'
+          : 'Connecting'
+        : blocked
+          ? 'Review writes'
+          : pending
+            ? 'Verifying updates'
+            : 'Reports synced'
+  const role = p?.admin ? 'Owner' : 'Operator'
   return (
-    <div className={cn('desk', compact && !small && 'compact-desk')}>
-      <aside className="sidebar">{nav}</aside>
-      <div className="workspace">
-        <header className="topbar">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={small ? 'Open navigation' : 'Toggle sidebar'}
-            onClick={() => {
-              if (small) return show('nav')
-              localStorage.setItem('compact', compact ? '0' : '1')
-              setCompact(!compact)
-            }}
-          >
-            {small ? <Menu /> : <PanelLeft />}
-          </Button>
-          <span className="bar-sep" />
-          <button
-            className="global-search"
-            aria-label={small ? 'Search shipments…' : undefined}
-            onClick={() => show('search')}
-          >
-            <Search size={17} />
-            <span>Search shipments…</span>
-            <kbd aria-hidden="true">{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
-          </button>
-          <div className="top-actions">
-            <button
-              className={cn('live-dot', (!fresh || writeAlert) && 'stale')}
-              onClick={() => show('sync')}
-              aria-haspopup="dialog"
-            >
-              <i />
-              <span>
-                {import.meta.env.DEV && import.meta.env.VITE_SIMULATION
-                  ? 'Simulated TMS'
-                  : !fresh
-                    ? last
-                      ? 'Sync delayed'
-                      : 'Connecting'
-                    : blocked
-                      ? 'Review writes'
-                      : pending
-                        ? 'Verifying updates'
-                        : 'Reports synced'}
-              </span>
-            </button>
-            <span className="bar-sep" />
+    <div className="desk">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <header className="topbar">
+        <div className="masthead">
+          {small && (
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Notifications"
-              className="bell-btn"
-              onClick={() => show('alerts')}
+              aria-label="Open navigation"
+              onClick={() => show('nav')}
             >
-              <Bell />
-              {urgent > 0 ? <i /> : null}
+              <Menu />
             </Button>
+          )}
+          {mark}
+          {!small && nav}
+          <div className="top-actions">
+            <Tip text={syncStatus + ' · View transport details'}>
+              <button
+                className={cn('live-dot', (!fresh || writeAlert) && 'stale')}
+                onClick={() => show('sync')}
+                aria-haspopup="dialog"
+                aria-label={syncStatus}
+              >
+                <i />
+                <span>{syncStatus}</span>
+              </button>
+            </Tip>
+            <span className="bar-sep" />
             <button
-              className="account"
-              onClick={() => show('account')}
-              aria-label={'Workspace access · ' + (p?.admin ? 'AD' : 'OP')}
+              className="global-search"
+              aria-label="Search shipments"
+              aria-keyshortcuts="Control+k Meta+k"
+              onClick={() => show('search')}
             >
-              <span>{p?.admin ? 'AD' : 'OP'}</span>
-              <ChevronDown size={15} />
-            </button>
-          </div>
-        </header>
-        <main className={cn('page', path === '/inbox' && 'page-inbox')}>
-          <Suspense fallback={<Loading />}>
-            {!p ? (
-              profile.isError ? (
-                <Failed retry={profile.refetch} />
-              ) : (
-                <div className="route-skeleton" aria-label="Loading workspace">
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                </div>
-              )
-            ) : path === '/' ? (
-              <Overview {...pageProps} />
-            ) : path === '/shipments' ? (
-              <Shipments {...pageProps} />
-            ) : path === '/inbox' ? (
-              <Inbox {...pageProps} />
-            ) : path === '/lab' ? (
-              <Lab />
-            ) : path === '/settings' ? (
-              <Settings profile={p} access={() => show('account')} />
-            ) : (
-              <Empty
-                title="Page unavailable"
-                action={<Button onClick={() => go('/')}>Go to overview</Button>}
+              <Search size={16} />
+              <span>Search</span>
+              <kbd
+                aria-hidden="true"
+                data-shortcut={navigator.platform.startsWith('Mac') ? '⌘ K' : 'Ctrl K'}
               />
-            )}
-          </Suspense>
-        </main>
-      </div>
-      <Modal title="Navigation" open={pane === 'nav'} onClose={close} className="nav-modal">
+            </button>
+            <Tip text={urgent ? count(urgent) + ' customers waiting' : 'Agent requests'}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Notifications"
+                className="bell-btn"
+                onClick={() => show('alerts')}
+              >
+                <Bell />
+              </Button>
+            </Tip>
+            <span className="bar-sep" />
+            <DropdownMenu.Root modal={false}>
+              <DropdownMenu.Trigger
+                ref={menuTrigger}
+                className="account"
+                aria-label={role + ' menu'}
+              >
+                {role}
+                <ChevronDown size={15} />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={10}
+                  collisionPadding={12}
+                  className="drop-menu account-menu"
+                  onCloseAutoFocus={(e) => {
+                    if (document.querySelector('[role="dialog"][data-state="open"]'))
+                      e.preventDefault()
+                  }}
+                >
+                  <DropdownMenu.Label>Dellivery sandbox</DropdownMenu.Label>
+                  {small && (
+                    <DropdownMenu.Item
+                      className="drop-item"
+                      onSelect={() => openFromMenu('alerts')}
+                    >
+                      <Bell /> Agent requests ({count(urgent)})
+                    </DropdownMenu.Item>
+                  )}
+                  <DropdownMenu.Item className="drop-item" onSelect={() => openFromMenu('account')}>
+                    <KeyRound /> Workspace access
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item className="drop-item" onSelect={() => openFromMenu('guide')}>
+                    <CircleHelp /> Demo guide
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item className="drop-item" onSelect={() => openFromMenu('sync')}>
+                    <RefreshCw /> {syncStatus}
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          </div>
+        </div>
+      </header>
+      <main
+        id="main"
+        tabIndex={-1}
+        className={cn('page', path === '/inbox' && 'page-inbox', path === '/' && 'page-overview')}
+      >
+        <Suspense fallback={<Loading />}>
+          {!p ? (
+            profile.isError ? (
+              <Failed retry={profile.refetch} />
+            ) : (
+              <div className="route-skeleton" aria-label="Loading workspace">
+                <i />
+                <i />
+                <i />
+                <i />
+              </div>
+            )
+          ) : path === '/' ? (
+            <Overview {...pageProps} />
+          ) : path === '/shipments' ? (
+            <Shipments {...pageProps} />
+          ) : path === '/inbox' ? (
+            <Inbox {...pageProps} />
+          ) : path === '/lab' ? (
+            <Lab />
+          ) : path === '/settings' ? (
+            <Settings profile={p} access={() => show('account')} />
+          ) : (
+            <Empty
+              title="Page unavailable"
+              action={<Button onClick={() => go('/')}>Go to overview</Button>}
+            />
+          )}
+        </Suspense>
+      </main>
+      <Modal
+        title="Navigation"
+        open={small && pane === 'nav'}
+        onClose={close}
+        className="nav-modal"
+      >
+        {mark}
         {nav}
+        <Button variant="ghost" onClick={() => show('guide')}>
+          <CircleHelp />
+          Demo guide
+        </Button>
+        <Button variant="ghost" onClick={() => show('sync')}>
+          <RefreshCw />
+          {syncStatus}
+        </Button>
       </Modal>
       {pane === 'search' && <SearchModal onClose={close} />}
       {pane === 'account' && <Account onClose={close} isAdmin={Boolean(p?.admin)} />}
@@ -460,37 +508,98 @@ export interface PageProps {
 }
 function SearchModal({ onClose }: { onClose: () => void }) {
   const [text, set] = useState('')
-  const term = useDebounce(text)
+  const input = useRef<HTMLInputElement>(null)
+  const [index, highlight] = useState(0)
+  const term = useDebounce(text.trim(), 180)
   const q = useList({ search: term, limit: 6 }, 45)
+  const pending = term !== text.trim() || q.isLoading
+  const matches = pending ? [] : (q.data?.items ?? [])
+  const active = matches[index] ?? matches[0]
+  const choose = (item: typeof active) => {
+    if (!item) return
+    onClose()
+    openCase(item)
+  }
   return (
-    <Modal open title="Find a shipment" onClose={onClose}>
+    <Modal open title="Find a shipment" onClose={onClose} className="finder">
       <div className="modal-content">
-        <label className="field-search">
+        <div className="field-search">
           <Search />
           <input
+            ref={input}
             autoFocus
+            maxLength={64}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="search-results"
+            aria-activedescendant={active ? 'match-' + active.id : undefined}
+            aria-autocomplete="list"
             placeholder="Search by AWB, brand or city"
             aria-label="Search by AWB, brand or city"
             value={text}
-            onChange={(e) => set(e.target.value)}
+            onChange={(e) => {
+              set(e.target.value)
+              highlight(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                choose(active)
+              } else if (matches.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault()
+                const direction = e.key === 'ArrowDown' ? 1 : -1
+                const n = (index + direction + matches.length) % matches.length
+                highlight(n)
+                document
+                  .getElementById('match-' + matches[n]!.id)
+                  ?.scrollIntoView({ block: 'nearest' })
+              }
+            }}
           />
-        </label>
-        <p className="eyebrow mt-5">{term ? 'Matches' : 'Recently active'}</p>
+          {text && (
+            <button
+              className="clear-field"
+              aria-label="Clear search"
+              onClick={() => {
+                set('')
+                highlight(0)
+                input.current?.focus()
+              }}
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+        <div className="search-summary" aria-live="polite">
+          <span>{term ? 'Matches' : 'Recently active'}</span>
+          {!pending && term && q.data && (
+            <span>
+              Showing {matches.length} of {count(q.data.total)}
+            </span>
+          )}
+        </div>
         {q.isError ? (
           <Failed retry={q.refetch} />
-        ) : !q.data ? (
-          <Loading />
-        ) : !q.data.total ? (
-          <Empty title="No matches" body="Try a different tracking number, brand or city." />
+        ) : pending ? (
+          <Loading label="Searching…" />
         ) : (
-          q.data.items.map((item) => (
-            <button
-              className="result-line"
+          !matches.length && (
+            <Empty title="No matches" body="Try a different tracking number, brand or city." />
+          )
+        )}
+        <div role="listbox" id="search-results" aria-label="Shipments" aria-busy={pending}>
+          {matches.map((item, i) => (
+            <div
+              role="option"
+              id={'match-' + item.id}
               key={item.id}
-              onClick={() => {
-                onClose()
-                openCase(item)
+              className="result-line"
+              aria-selected={active?.id === item.id}
+              onPointerMove={(e) => {
+                if (e.pointerType === 'mouse') highlight(i)
               }}
+              onClick={() => choose(item)}
             >
               <Avatar name={item.name} />
               <span>
@@ -502,9 +611,9 @@ function SearchModal({ onClose }: { onClose: () => void }) {
                 </small>
               </span>
               <ChevronRight size={17} />
-            </button>
-          ))
-        )}
+            </div>
+          ))}
+        </div>
       </div>
     </Modal>
   )
@@ -513,6 +622,8 @@ function Account({ onClose, isAdmin }: { onClose: () => void; isAdmin: boolean }
   const [key, set] = useState('')
   const [busy, setBusy] = useState(false)
   const [owner, show] = useState(false)
+  const [problem, warn] = useState('')
+  const input = useRef<HTMLInputElement>(null)
   return (
     <Modal
       open
@@ -525,6 +636,8 @@ function Account({ onClose, isAdmin }: { onClose: () => void; isAdmin: boolean }
         onSubmit={async (e) => {
           e.preventDefault()
           if (!owner && !isAdmin) return show(true)
+          if (busy) return
+          warn('')
           try {
             setBusy(true)
             await request('/desk/session', { key })
@@ -533,7 +646,13 @@ function Account({ onClose, isAdmin }: { onClose: () => void; isAdmin: boolean }
             go('/')
             toast.success(isAdmin ? 'Signed out of owner mode' : 'Owner mode active')
           } catch (e) {
-            notifyError(e)
+            warn(
+              e instanceof RequestError
+                ? e.message
+                : 'Couldn’t check workspace access. Please try again.',
+            )
+            input.current?.focus()
+            input.current?.select()
           } finally {
             setBusy(false)
           }
@@ -550,14 +669,27 @@ function Account({ onClose, isAdmin }: { onClose: () => void; isAdmin: boolean }
             <input
               className="input"
               type="password"
+              ref={input}
+              autoFocus
+              readOnly={busy}
+              aria-invalid={!!problem}
+              aria-describedby={problem ? 'access-warning' : undefined}
               autoComplete="off"
               value={key}
-              onChange={(e) => set(e.target.value)}
+              onChange={(e) => {
+                warn('')
+                set(e.target.value)
+              }}
               required
             />
           </label>
         )}
-        <Button type="submit" busy={busy}>
+        {problem && (
+          <p id="access-warning" role="alert" className="retry-note">
+            {problem}
+          </p>
+        )}
+        <Button type="submit" busy={busy} variant="primary">
           <KeyRound />
           {isAdmin ? 'Return to demo access' : owner ? 'Sign in' : 'Owner access'}
         </Button>
@@ -588,14 +720,23 @@ function TryRescue({ onClose, launch }: { onClose: () => void; launch: (v: LinkR
       open
       onClose={onClose}
       title="Try a rescue"
+      className="trial-dialog"
       subtitle="Choose a delivery issue and a language, then reply as the customer."
     >
       <div className="modal-content">
-        <div className="choices">
+        <div role="group" aria-label="Delivery issue" className="choices">
           {(Object.keys(reasons) as Reason[]).map((r) => {
             const Icon = reasonsIcons[r]
             return (
-              <button key={r} aria-pressed={reason === r} onClick={() => set(r)}>
+              <button
+                key={r}
+                disabled={busy}
+                aria-pressed={reason === r}
+                onClick={() => {
+                  setIssue('')
+                  set(r)
+                }}
+              >
                 <Icon />
                 {reasons[r]}
                 {reason === r && <Check />}
@@ -605,14 +746,22 @@ function TryRescue({ onClose, launch }: { onClose: () => void; launch: (v: LinkR
         </div>
         <div role="group" aria-label="Chat language" className="choose-lang">
           {langs.map((code) => (
-            <button key={code} aria-pressed={language === code} onClick={() => choose(code)}>
+            <button
+              key={code}
+              disabled={busy}
+              aria-pressed={language === code}
+              onClick={() => {
+                setIssue('')
+                choose(code)
+              }}
+            >
               {nativeNames[code]}
             </button>
           ))}
         </div>
         <p className="note">
-          Use fictional details only. You’ll join a chat that may already have a reminder.
-          Confirming a change updates a test shipment.
+          Use fictional details only. You may see an earlier reminder. Confirmed changes go to the
+          test shipment.
           {language === 'hinglish'
             ? ' We’ll request Hinglish in chat if the original message is in another language.'
             : ''}

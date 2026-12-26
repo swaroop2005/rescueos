@@ -1,10 +1,10 @@
 import { ArrowUpRight, Clock3, PackageCheck, Signal } from 'lucide-react'
 import type { Snapshot } from '../../shared/console'
 import { go, query } from '../api'
-import { count, duration, outcomeNames } from '../format'
+import { count, duration, outcomeNames, percentage } from '../format'
 import { Button, Modal } from './ui'
 
-const fraction = (n: number, d: number) => (d ? ((n / d) * 100).toFixed(1) + '%' : '—')
+const fraction = (n: number, d: number) => (d ? percentage((n / d) * 100) : '—')
 type Props = {
   data: Snapshot
   filters: { brand: string; days: string }

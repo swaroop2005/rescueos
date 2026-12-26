@@ -11,6 +11,7 @@ import {
   SendHorizontal,
   ShieldCheck,
   Wallet,
+  X,
 } from 'lucide-react'
 import { formatAddressForm } from '../../shared/address-form'
 import type { Address } from '../../shared/domain'
@@ -19,7 +20,7 @@ import { slots, type Lang, type Slot } from '../../shared/language'
 import { say, slotName } from '../../server/agent/copy'
 import { displayDate, normalize } from '../../server/agent/time'
 import { nativeNames } from '../format'
-import { cache, notifyError, reloadDesk, request, useChat } from '../api'
+import { cache, RequestError, reloadDesk, request, useChat } from '../api'
 import { Button, Empty, Loading, Modal, Picker } from '../components/ui'
 import { ChatLog } from '../components/Case'
 type Part = 'slot' | 'address' | 'stop' | null
@@ -164,6 +165,20 @@ function QuickActions({
     </div>
   )
 }
+function CalendarDate({ iso, language }: { iso: string; language: Lang }) {
+  const date = new Date(iso)
+  const locale = language === 'hi' ? 'hi-IN' : language === 'ta' ? 'ta-IN' : 'en-IN'
+  const format = (values: Intl.DateTimeFormatOptions) =>
+    date.toLocaleDateString(locale, { ...values, timeZone: 'UTC' })
+  return (
+    <time dateTime={iso}>
+      <span>{format({ weekday: 'short' })}</span>
+      <b>{format({ day: 'numeric' })}</b>
+      <span>{format({ month: 'short' })}</span>
+      <span className="sr-only">{date.getUTCFullYear()}</span>
+    </time>
+  )
+}
 function Edit({
   x,
   part,
@@ -179,6 +194,10 @@ function Edit({
   const [date, pick] = useState(x.date && x.dates.includes(x.date) ? x.date : '')
   const [slot, set] = useState<Slot | undefined>(x.slot)
   const [a, update] = useState<Partial<Address>>(x.address ?? {})
+  const [pinTouched, touchPin] = useState(false)
+  const badPin = pinTouched && !/^[1-9][0-9]{5}$/.test(a.pincode ?? '')
+  const selectedDate = x.dates.includes(date) ? date : ''
+  const daypart = say(l, 'Time of day', 'Samay', 'समय', 'நேரம்')
   const labels = {
     line1: say(
       l,
@@ -228,8 +247,8 @@ function Edit({
           </Button>
         </div>
       ) : part === 'slot' ? (
-        <div className="modal-content stack">
-          <p className="muted">
+        <div className="modal-content stack delivery-slots">
+          <p id="date-label">
             {say(
               l,
               'Available delivery dates · IST',
@@ -238,16 +257,20 @@ function Edit({
               'கிடைக்கும் தேதிகள் · IST',
             )}
           </p>
-          <div className="choices">
+          <div className="choices date-choices" role="group" aria-labelledby="date-label">
             {x.dates.map((d) => (
-              <button key={d} aria-pressed={date === d} onClick={() => pick(d)}>
-                <CalendarClock />
-                {displayDate(d, l)}
-                {d === date ? <Check /> : null}
+              <button
+                key={d}
+                aria-pressed={selectedDate === d}
+                onClick={() => pick(d)}
+                title={displayDate(d, l)}
+              >
+                <CalendarDate iso={d} language={l} />
               </button>
             ))}
           </div>
-          <div className="choices slot-choices">
+          <p id="daypart-label">{daypart}</p>
+          <div className="choices slot-choices" role="group" aria-labelledby="daypart-label">
             {slots.map((t) => (
               <button key={t} aria-pressed={slot === t} onClick={() => set(t)}>
                 {slotName(l, t)}
@@ -255,11 +278,12 @@ function Edit({
             ))}
           </div>
           <Button
-            disabled={!slot || !date}
+            disabled={!slot || !selectedDate}
             variant="primary"
             onClick={() => {
               close()
-              if (slot) send(date + (l === 'hinglish' ? ' ko ' : ' ') + slotName(l, slot))
+              if (slot && selectedDate)
+                send(selectedDate + (l === 'hinglish' ? ' ko ' : ' ') + slotName(l, slot))
             }}
           >
             {action}
@@ -267,7 +291,7 @@ function Edit({
         </div>
       ) : (
         <form
-          className="modal-content stack"
+          className="modal-content stack address-fields"
           onSubmit={(e) => {
             e.preventDefault()
             const request = formatAddressForm(a, l)
@@ -289,6 +313,10 @@ function Edit({
               {labels[k]}
               <input
                 value={a[k] ?? ''}
+                onBlur={k === 'pincode' ? () => touchPin(true) : undefined}
+                onInvalid={k === 'pincode' ? () => touchPin(true) : undefined}
+                aria-invalid={k === 'pincode' && badPin ? true : undefined}
+                aria-describedby={k === 'pincode' && badPin ? 'pin-warning' : undefined}
                 onChange={(e) =>
                   update({
                     ...a,
@@ -305,6 +333,17 @@ function Edit({
               />
             </label>
           ))}
+          {badPin && (
+            <p id="pin-warning" role="alert">
+              {say(
+                l,
+                'Enter a six-digit pincode that starts with 1–9.',
+                '1–9 se shuru hone wala 6-digit PIN likhein.',
+                '1–9 से शुरू होने वाला छह अंकों का पिनकोड लिखें।',
+                '1–9 இல் தொடங்கும் ஆறு இலக்க அஞ்சல் குறியீட்டை உள்ளிடவும்.',
+              )}
+            </p>
+          )}
           <Button type="submit" variant="primary">
             {action}
           </Button>
@@ -319,6 +358,10 @@ function Room({ id }: { id: string }) {
   const [text, draft] = useState('')
   const [view, open] = useState<Part>(null)
   const [sending, setPending] = useState<Message & { version: number }>()
+  const [problem, setProblem] = useState('')
+  // Keep the version and message ID together on an ambiguous network failure.
+  // The server can acknowledge the original send or reject a stale confirmation.
+  const retry = useRef<{ text: string; version: number; nonce: string } | null>(null)
   const latest = useRef<string>('')
   const scroll = useRef<HTMLDivElement>(null)
   const l = x?.language ?? 'en'
@@ -343,25 +386,55 @@ function Room({ id }: { id: string }) {
     // A slow address lookup or model request must never lock the customer
     // out of STOP. Older completions cannot replace the new draft or state.
     if (!value || (sending && (value !== 'STOP' || sending.text === 'STOP'))) return
-    const nonce = crypto.randomUUID()
+    const attempt =
+      retry.current?.text === value
+        ? retry.current
+        : {
+            text: value,
+            version: x.version,
+            nonce: crypto.randomUUID(),
+          }
+    const { nonce, version } = attempt
+    retry.current = null
+    setProblem('')
     latest.current = nonce
     setPending({
       id: nonce,
-      version: x.version,
+      version,
       text: value,
       sender: 'customer',
       at: new Date().toISOString(),
     })
-    draft('')
+    // A language switch or quick reply must not erase an unfinished message.
+    const typed = text.trim() === value
+    if (typed || value === 'STOP') draft('')
     try {
-      await request('/chat/' + id + '/messages', { text: value, nonce, version: x.version })
+      await request('/chat/' + id + '/messages', attempt)
       if (latest.current !== nonce) return
       await data.refetch()
       void reloadDesk()
     } catch (e) {
       if (latest.current !== nonce) return
-      notifyError(e)
-      draft(value)
+      const changed = e instanceof RequestError && e.status === 409
+      if (!(e instanceof RequestError) || e.status >= 500) retry.current = attempt
+      if (typed && !changed) draft(value)
+      setProblem(
+        changed
+          ? say(
+              l,
+              'The chat changed. Review the latest reply before continuing.',
+              'Chat badal gayi. Pehle naya reply dekhein.',
+              'चैट बदल गई है। आगे बढ़ने से पहले नया जवाब देखें।',
+              'உரையாடல் மாறிவிட்டது. புதிய பதிலைப் பார்க்கவும்.',
+            )
+          : say(
+              l,
+              'Couldn’t confirm the send. Check the chat and try again.',
+              'Message check nahi hua. Chat dekhkar dobara bhejein.',
+              'संदेश की पुष्टि नहीं हुई। चैट देखकर फिर कोशिश करें।',
+              'செய்தி உறுதியாகவில்லை. உரையாடலைப் பார்த்து மீண்டும் முயலவும்.',
+            ),
+      )
       await data.refetch()
     } finally {
       if (latest.current === nonce) setPending(undefined)
@@ -376,12 +449,10 @@ function Room({ id }: { id: string }) {
     <div className="chat-app" lang={l === 'hinglish' ? 'hi-Latn' : l}>
       <div className="customer-head">
         <div className="merchant-avatar">
-          <img alt="" src="/mark.svg" />
+          <img alt="" width="31" height="31" src="/mark.svg" />
         </div>
         <div>
-          <b>
-            Dellivery <ShieldCheck size={15} />
-          </b>
+          <b>Dellivery</b>
           <span>
             {human
               ? say(l, 'Support team', 'Support team', 'सहायता टीम', 'உதவி குழு')
@@ -417,8 +488,21 @@ function Room({ id }: { id: string }) {
             'சோதனை · கற்பனை விவரங்கள் மட்டும்',
           )}
         </div>
-        <ChatLog messages={visible} typing={Boolean(sending) && !human && !terminal} customer />
+        <ChatLog
+          messages={visible}
+          pending={sending?.id}
+          typing={Boolean(sending) && !human && !terminal}
+          customer
+        />
       </div>
+      {problem && x.phase !== 'opted_out' && (
+        <div className="chat-warning" role="alert">
+          {problem}
+          <button aria-label="Dismiss" onClick={() => setProblem('')}>
+            <X />
+          </button>
+        </div>
+      )}
       {terminal ? (
         <div className="customer-end">
           <ShieldCheck size={17} />
@@ -479,7 +563,8 @@ function Room({ id }: { id: string }) {
               placeholder={say(l, 'Type a message', 'Message likhein', 'संदेश लिखें', 'செய்தி எழுதுங்கள்')}
               value={text}
               onChange={(e) => draft(e.target.value)}
-              disabled={!!sending}
+              readOnly={!!sending}
+              autoComplete="off"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
@@ -496,7 +581,12 @@ function Room({ id }: { id: string }) {
           </button>
         </div>
       )}
-      {view && <Edit x={x} part={view} close={() => open(null)} send={send} key={view} />}
+      {view &&
+        (view === 'stop'
+          ? x.phase !== 'opted_out'
+          : !terminal && !human && x.phase !== 'syncing') && (
+          <Edit x={x} part={view} close={() => open(null)} send={send} key={view} />
+        )}
     </div>
   )
 }

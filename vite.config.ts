@@ -10,7 +10,7 @@ export default defineConfig({
       name: 'font-notices',
       apply: 'build',
       generateBundle() {
-        const faces = ['inter', 'noto-sans-tamil', 'noto-sans-devanagari']
+        const faces = ['geist', 'noto-sans-tamil', 'noto-sans-devanagari']
         const source = faces
           .map((face) =>
             readFileSync('node_modules/@fontsource-variable/' + face + '/LICENSE', 'utf8'),

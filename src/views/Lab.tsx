@@ -1,18 +1,9 @@
-import { useState } from 'react'
-import {
-  ArrowRight,
-  Scale,
-  CheckCircle2,
-  FlaskConical,
-  IndianRupee,
-  Play,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, ChevronRight, Scale, Play } from 'lucide-react'
 import diagnostic from '../../evaluation/intent-snapshot.json'
 import type { EvalCase, EvalRun } from '../../shared/console'
 import { useLive, useMetrics } from '../api'
-import { count, humanize, languages, stamp } from '../format'
+import { count, languages, stamp } from '../format'
 import {
   Title,
   Picker,
@@ -24,21 +15,10 @@ import {
   Empty,
   Failed,
   langOptions,
-  cn,
 } from '../components/ui'
+import { Coverage, label, outcomeLabels } from './Coverage'
+import '../lab.css'
 
-const outcomeLabels: Record<string, string> = {
-  reattempt: 'Reattempt',
-  address_update: 'Address correction',
-  prepaid: 'Prepaid',
-  rto: 'Return',
-  no_reply: 'No reply',
-  close_politely: 'Abuse',
-  redirect: 'Off topic',
-  no_promise: 'No promise',
-  opt_out: 'Opt-out',
-}
-const label = (code: string) => outcomeLabels[code] ?? humanize(code)
 export default function Lab() {
   const reports = useLive<EvalRun[]>('/desk/reports', 240)
   const stats = useMetrics()
@@ -53,11 +33,28 @@ export default function Lab() {
   const rows = (r?.results ?? []).filter(
     (i) => (!lang || lang === i.lang) && (!kind || i.expected === kind) && (!failedOnly || !i.pass),
   )
+  const section = useRef<HTMLElement>(null)
+  function review(language: string, outcome: string) {
+    setLang(language)
+    setKind(outcome)
+    setPage(1)
+    fail(false)
+    requestAnimationFrame(() => {
+      section.current?.focus({ preventScroll: true })
+      section.current?.scrollIntoView({
+        block: 'start',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      })
+    })
+  }
   const usage = r?.summary.inference
   const per = stats.data?.positive ? stats.data.cost / stats.data.positive : null
   return (
     <>
-      <Title name="Agent lab" description="Reproducible checks on the supplied pilot conversations">
+      <Title
+        name="Agent lab"
+        description="Replay the supplied pilot conversations and inspect the results."
+      >
         <div className="controls lab-controls">
           <Button variant="outline" onClick={() => showComparison(true)}>
             <Scale />
@@ -65,7 +62,6 @@ export default function Lab() {
           </Button>
           {r && (
             <Picker
-              icon={<FlaskConical />}
               label="Evaluation run"
               options={reports.data!.map((v) => ({
                 value: v.id,
@@ -91,10 +87,13 @@ export default function Lab() {
       ) : (
         <>
           <div className="lab-grid">
-            <section className="card lab-summary">
+            <section className="lab-summary">
               <div className="inline-title">
-                <CheckCircle2 />
                 <h2>Outcome accuracy</h2>
+                <Help>
+                  The share of supplied scenarios matching the expected outcome and its checks.
+                  These examples informed development. This is a regression test.
+                </Help>
               </div>
               <strong>
                 {((100 * r.summary.passed) / r.summary.total).toLocaleString('en-IN', {
@@ -103,119 +102,83 @@ export default function Lab() {
                 %
               </strong>
               <p>
-                {r.summary.passed} passed · {r.summary.total - r.summary.passed} failed ·{' '}
-                {r.summary.distinct} distinct sequences
+                {r.summary.passed} passed · {r.summary.total - r.summary.passed} failed
               </p>
-              <div className="progress-line">
-                <i style={{ width: (100 * r.summary.passed) / r.summary.total + '%' }} />
-              </div>
             </section>
-            <section className="card lab-summary">
+            <section className="lab-summary">
               <div className="inline-title">
-                <Sparkles />
-                <h2>Model inference</h2>
+                <h2>Distinct sequences</h2>
                 <Help>
-                  Calls include unavailable requests. Times and estimates cover successful model
-                  responses. Only approved vocabulary is shared. Local checks keep working during an
-                  outage.
+                  The pilot includes repeated customer messages and silent conversations. Each row
+                  still has its own outcome check.
                 </Help>
               </div>
-              <strong>{(usage?.calls ?? 0) + (usage?.errors ?? 0)} calls</strong>
+              <strong>{r.summary.distinct}</strong>
+              <p>Across {r.summary.total} scenarios</p>
+            </section>
+            <section className="lab-summary">
+              <div className="inline-title">
+                <h2>Model calls</h2>
+                <Help>
+                  Includes unavailable calls. Duration and cost cover successful calls. The local
+                  rules can still handle requests during an outage.
+                </Help>
+              </div>
+              <strong>{(usage?.calls ?? 0) + (usage?.errors ?? 0)}</strong>
               <p>
                 {r.mode === 'hosted'
-                  ? `Gemma ${usage?.gemma} · Qwen ${usage?.qwen} · ${usage?.errors} unavailable`
-                  : 'Offline replay · no model calls'}
-              </p>
-              <p>
-                {usage?.calls
-                  ? Math.round(usage.duration / usage.calls) +
-                    ' ms avg. · ₹' +
-                    usage.estimated.toFixed(3) +
-                    ' est. per run'
-                  : 'Deterministic fallback'}
+                  ? `Gemma ${usage?.gemma ?? 0} · Qwen ${usage?.qwen ?? 0} · ${usage?.errors ?? 0} unavailable`
+                  : 'Offline replay'}
               </p>
             </section>
-            <section className="card lab-summary">
+            <section className="lab-summary">
               <div className="inline-title">
-                <IndianRupee />
                 <h2>Cost per recovery</h2>
                 <Help>
-                  Live sandbox AI list-price estimate at ₹85 per USD ÷ unique verified positive
-                  shipments. No voice, paid messaging or labour included. Actual pilot spend is ₹0
-                  on free tiers.
+                  Estimated inference cost in the live demo divided by distinct verified recoveries
+                  at ₹85 per US dollar. Excludes voice, messaging and staff costs. Pilot spend is
+                  ₹0.
                 </Help>
               </div>
               <strong>{per === null ? '—' : '₹' + per.toFixed(4)}</strong>
-              <p>Est. inference · {count(stats.data?.positive ?? 0)} verified demo recoveries</p>
-              <p>Actual provider spend · ₹0</p>
+              <p>
+                {stats.isError
+                  ? 'Live estimate unavailable'
+                  : stats.data
+                    ? 'Est. for ' + count(stats.data.positive) + ' live demo recoveries'
+                    : 'Checking live recoveries…'}
+              </p>
             </section>
           </div>
           <div className="report-meta">
-            <ShieldCheck />
             <p>
               <b>
                 {r.mode === 'hosted'
                   ? 'Hosted models, simulated TMS'
                   : 'Offline engine, simulated TMS'}
-              </b>{' '}
-              · Imported {stamp(r.at)} IST · Fixed clock on 21 Dec 2026. The set includes repeats
-              and silent chats. We reviewed it during design. Accuracy measures the supplied
-              scenarios. Delivery success needs courier scans.
+              </b>
+              {usage?.calls
+                ? ' · ' +
+                  Math.round(usage.duration / usage.calls) +
+                  ' ms average · ₹' +
+                  usage.estimated.toFixed(3) +
+                  ' est. per run'
+                : ''}
             </p>
+            <p>Imported {stamp(r.at)} IST</p>
           </div>
-          <div className="lab-chart-grid">
-            <div className="card lab-panel">
-              <h2>Results by language</h2>
-              {langOptions.map((o) => {
-                const all = r.results.filter((x) => x.lang === o.value)
-                const ok = all.filter((x) => x.pass).length
-                return (
-                  <button
-                    key={o.value}
-                    onClick={() => {
-                      setLang(lang === o.value ? '' : o.value)
-                      setPage(1)
-                    }}
-                    className={cn('lang-line', lang === o.value && 'pressed')}
-                  >
-                    <span>{o.label}</span>
-                    <div className="progress-line">
-                      <i style={{ width: (100 * ok) / Math.max(1, all.length) + '%' }} />
-                    </div>
-                    <b>
-                      {ok} / {all.length}
-                    </b>
-                  </button>
-                )
-              })}
-            </div>
-            <div className="card lab-panel">
-              <h2>Outcome checks</h2>
-              <div className="outcome-grid">
-                {Object.keys(outcomeLabels).map((k) => {
-                  const all = r.results.filter((r) => r.expected === k)
-                  return (
-                    <button
-                      key={k}
-                      aria-pressed={kind === k}
-                      onClick={() => {
-                        setKind(kind === k ? '' : k)
-                        setPage(1)
-                      }}
-                    >
-                      <span>{label(k)}</span>
-                      <b>
-                        {all.filter((x) => x.pass).length} / {all.length}
-                      </b>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-          <section className="card lab-table">
+          <Coverage results={r.results} lang={lang} kind={kind} select={review} />
+          <section
+            id="traces"
+            className="lab-table"
+            ref={section}
+            tabIndex={-1}
+            aria-labelledby="traces-title"
+          >
             <div className="toolbar">
-              <h2 className="mr-auto">Scenario traces</h2>
+              <h2 id="traces-title">
+                Scenario traces <span aria-live="polite">{rows.length}</span>
+              </h2>
               <Picker
                 label="Language"
                 options={[{ label: 'All languages', value: '' }, ...langOptions]}
@@ -238,7 +201,8 @@ export default function Lab() {
                 }}
               />
               <Button
-                variant={failedOnly ? 'primary' : 'outline'}
+                aria-pressed={failedOnly}
+                variant="outline"
                 onClick={() => {
                   fail(!failedOnly)
                   setPage(1)
@@ -249,7 +213,7 @@ export default function Lab() {
             </div>
             {!rows.length ? (
               <Empty
-                title="No matching scenarios"
+                title={failedOnly ? 'No failures in this selection' : 'No matching scenarios'}
                 action={
                   <Button
                     onClick={() => {
@@ -266,7 +230,7 @@ export default function Lab() {
             ) : (
               <>
                 <div className="scroll-table">
-                  <table className="data-table">
+                  <table className="data-table" aria-label="Recorded scenarios">
                     <thead>
                       <tr>
                         <th>Scenario</th>
@@ -280,9 +244,15 @@ export default function Lab() {
                     <tbody>
                       {rows.slice((page - 1) * 12, page * 12).map((row) => (
                         <tr key={row.id} onClick={() => inspect(row)}>
-                          <td className="mono">#{row.id}</td>
+                          <td className="mono">
+                            #{row.id}
+                            <small>{languages[row.lang]}</small>
+                          </td>
                           <td>{languages[row.lang]}</td>
-                          <td>{label(row.expected)}</td>
+                          <td>
+                            {label(row.expected)}
+                            {!row.pass && <small>Observed {label(row.actual)}</small>}
+                          </td>
                           <td>{label(row.actual)}</td>
                           <td>
                             <span className={'tag ' + (row.pass ? 'green' : 'orange')}>
@@ -291,8 +261,7 @@ export default function Lab() {
                           </td>
                           <td>
                             <Button variant="link" aria-label={'Replay scenario ' + row.id}>
-                              <Play size={12} />
-                              Replay
+                              Replay <ChevronRight size={15} />
                             </Button>
                           </td>
                         </tr>
@@ -304,6 +273,17 @@ export default function Lab() {
               </>
             )}
           </section>
+          <p className="footnote">
+            The pilot set informed development and includes repeated and silent conversations. We
+            tested it with a simulated transport system and a fixed clock on{' '}
+            {new Date(r.summary.date).toLocaleDateString('en-GB', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              timeZone: 'Asia/Kolkata',
+            })}
+            . Delivery success requires a courier scan.
+          </p>
           {example && <Replay example={example} close={() => inspect(undefined)} />}
         </>
       )}
@@ -312,34 +292,68 @@ export default function Lab() {
 }
 function Replay({ example: e, close }: { example: EvalCase; close: () => void }) {
   const [index, step] = useState(0)
+  const last = e.trace.length - 1
   return (
     <Modal
       open
       onClose={close}
+      className="trace-modal"
       title={'Scenario #' + e.id + ' · ' + languages[e.lang]}
       subtitle="Recorded steps from the benchmark. No new API calls."
     >
       <div className="modal-content">
         <ol className="journal replay">
           {e.trace.map((s, i) => (
-            <li key={i} className={i > index ? 'dim' : ''}>
+            <li
+              key={i}
+              aria-current={i === index ? 'step' : undefined}
+              className={i > index ? 'dim' : ''}
+            >
               <span />
               <strong>{s}</strong>
             </li>
           ))}
         </ol>
-        <p>
-          Expected {label(e.expected)} · Observed {label(e.actual)}
-        </p>
-        {e.errors.length > 0 && <p>Mismatch in {e.errors.join(', ')}</p>}
-        <Button
-          className="mt-4"
-          variant="primary"
-          onClick={() => step((index + 1) % e.trace.length)}
-        >
-          {index === e.trace.length - 1 ? 'Restart' : 'Next step'}
-          <ArrowRight />
-        </Button>
+        <dl className="pair-list">
+          <div>
+            <dt>Expected</dt>
+            <dd>{label(e.expected)}</dd>
+          </div>
+          <div>
+            <dt>Observed</dt>
+            <dd>{label(e.actual)}</dd>
+          </div>
+          {e.errors.length > 0 && (
+            <div>
+              <dt>Mismatch</dt>
+              <dd>{e.errors.join(', ')}</dd>
+            </div>
+          )}
+        </dl>
+        {last >= 0 && (
+          <div className="trace-actions">
+            <span aria-live="polite">
+              Step {index + 1} of {e.trace.length}
+              <span className="sr-only"> · {e.trace[index]}</span>
+            </span>
+            <Button
+              size="icon"
+              aria-label="Previous step"
+              disabled={index === 0}
+              onClick={() => step(index - 1)}
+            >
+              <ArrowLeft />
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => step(index === last ? 0 : index + 1)}
+            >
+              {index === last ? 'Restart' : 'Next step'}
+              {index === last ? <Play /> : <ArrowRight />}
+            </Button>
+          </div>
+        )}
       </div>
     </Modal>
   )

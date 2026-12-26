@@ -12,7 +12,12 @@ async function accessibility(page: Page) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze()
-  expect(violations.map((v) => v.id)).toEqual([])
+  expect(
+    violations.map((v) => ({
+      rule: v.id,
+      nodes: v.nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+    })),
+  ).toEqual([])
 }
 
 async function trial(page: Page, reason = 'Unreachable', language = 'English') {
@@ -92,6 +97,49 @@ test('brand, issue and status filter, shipment drawer, private role limits', asy
   expect(res.status()).toBe(403)
 })
 
+test('brand previews respect default language, disabled actions, timers and resets', async ({
+  page,
+}) => {
+  await page.goto('/settings')
+  const original = await pick(page, 'Brand').textContent()
+  const preview = page.locator('.policy-preview')
+  await choose(page, 'Example delivery issue', 'Address issue')
+  await choose(page, 'Example language', 'தமிழ்')
+  await expect(preview).toContainText('டெல்லிவரி')
+  await btn(page, 'தமிழ்').click()
+  await expect(pick(page, 'Example language')).toContainText('No preference')
+  await choose(page, 'Default language', 'हिंदी')
+  await expect(preview).toContainText('डेलिवरी')
+  await choose(page, 'Example language', 'English')
+  const address = page.getByRole('switch', { name: 'Correct an address' })
+  await address.click()
+  await expect(address).toHaveAttribute('aria-checked', 'false')
+  await expect(preview).toContainText('speak to a person')
+  await expect(preview).toContainText('STOP')
+  await choose(page, 'Brand', 'boAt')
+  await expect(address).toHaveAttribute('aria-checked', 'true')
+  await choose(page, 'Brand', original!.trim())
+  await expect(address).toHaveAttribute('aria-checked', 'false')
+  await expect(pick(page, 'Default language')).toContainText('हिंदी')
+  const timer = page.getByRole('spinbutton', { name: /Remind after/ })
+  await timer.fill('3')
+  await expect(timer).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('alert')).toContainText('between 5 and 720')
+  await timer.fill('90')
+  await expect(page.getByRole('alert')).toContainText('later than the reminder')
+  await btn(page, 'Reset').click()
+  await expect(btn(page, 'Reset')).toBeDisabled()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(address).toHaveAttribute('aria-checked', 'true')
+  await expect(btn(page, 'Save changes')).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.locator('.brand-tools').getByRole('link', { name: 'Preview' }).click()
+  await expect(preview).toBeInViewport()
+  await accessibility(page)
+  await page.getByRole('link', { name: 'Edit', exact: true }).click()
+  await expect(page.locator('.preview-note')).toBeInViewport()
+})
+
 test('handset navigation, all 300 benchmark results and trace', async ({ page }) => {
   await page.setViewportSize({ width: 370, height: 800 })
   await page.goto('/')
@@ -101,6 +149,11 @@ test('handset navigation, all 300 benchmark results and trace', async ({ page })
   await expect(page.locator('.lab-table .pager')).toContainText('of 300')
   const run = pick(page, 'Evaluation run')
   await expect(run).toContainText('Hosted')
+  await page.getByRole('button', { name: 'Tamil · Address correction · 6 of 6 passed' }).click()
+  await expect(page.locator('.lab-table')).toBeFocused()
+  await expect(page.locator('.lab-table tbody tr')).toHaveCount(6)
+  await expect(pick(page, 'Outcome')).toContainText('Address correction')
+  await page.getByRole('button', { name: 'All scenarios · 300 of 300 passed' }).click()
   await run.click()
   await page
     .getByRole('option', { name: /Offline/ })
@@ -125,6 +178,37 @@ test('handset navigation, all 300 benchmark results and trace', async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('access errors stay inside the dialog and keep the last key out of storage', async ({
+  page,
+}) => {
+  let checked = 0
+  await page.route('**/api/desk/session', async (route) => {
+    checked++
+    await route.fulfill({ status: 403, json: { error: 'ACCESS_DENIED' } })
+  })
+  await page.goto('/')
+  await expect(page.locator('.stat')).toHaveCount(4)
+  await btn(page, 'Operator menu').click()
+  await page.getByRole('menuitem', { name: 'Workspace access' }).click()
+  await btn(page, 'Owner access').click()
+  const input = page.getByLabel('Operator key')
+  await expect(input).toBeFocused()
+  await input.fill('fictional-example')
+  await input.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('alert')).toContainText('was not accepted')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveAttribute('type', 'password')
+  await accessibility(page)
+  await page.keyboard.press('Escape')
+  await expect(btn(page, 'Operator menu')).toBeFocused()
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify([localStorage, sessionStorage]).includes('fictional-example'),
+    ),
+  ).toBe(false)
+  expect(checked).toBe(1)
+})
 test('demo shows a server-directed cooldown without retrying or losing selections', async ({
   page,
 }) => {
@@ -187,6 +271,224 @@ test('shows a verified read separately from delayed writes and opens the review 
   await expect(page.locator('.queue-items')).not.toContainText('unavailable')
 })
 
+test('search, keyboard shortcuts and operator menu work without a pointer', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.stat')).toHaveCount(4)
+  const operator = btn(page, 'Operator menu')
+  await operator.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Demo guide' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Explore RescueOS' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(operator).toBeFocused()
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('combobox', { name: 'Search by AWB, brand or city' })
+  await expect(search).toBeFocused()
+  const entries = page.getByRole('option')
+  await expect(entries.nth(1)).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(entries.nth(1)).toHaveAttribute('aria-selected', 'true')
+  const selected = (await entries.nth(1).locator('b').innerText()).split(' · ')[0]!
+  await accessibility(page)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/inbox\//)
+  await expect(page.locator('.conversation-id')).toContainText(selected)
+})
+
+test('keeps only named shipment filters when saving a view on this device', async ({ page }) => {
+  await page.goto('/shipments')
+  const search = page.getByRole('textbox', { name: 'Search shipments' })
+  await choose(page, 'Brand', 'Wakefit')
+  await choose(page, 'Issue', 'Address issue')
+  await search.fill('Mumbai')
+  await expect(page).toHaveURL(/search=Mumbai/)
+  const saved = page.getByRole('button', { name: /^Saved views/ })
+  await saved.click()
+  await btn(page, 'Save current view').click()
+  await expect(page.locator('.saved-choice')).toContainText('Wakefit · Address issue')
+  const stored = await page.evaluate(() => localStorage.getItem('rescueos:shipment-views:1'))
+  expect(stored).toContain('Wakefit')
+  expect(stored).not.toContain('Mumbai')
+  expect(stored).not.toContain('search')
+  await accessibility(page)
+  await btn(page, 'Close').click()
+  await page.goto('/shipments')
+  await saved.click()
+  await page.locator('.saved-choice').click()
+  await expect(pick(page, 'Brand')).toContainText('Wakefit')
+  await expect(pick(page, 'Issue')).toContainText('Address issue')
+  await expect(search).toHaveValue('')
+  await expect(page.locator('.shipment-results')).toHaveAttribute('aria-busy', 'false')
+  await btn(page, 'Remove filter · Address issue').click()
+  await expect(pick(page, 'Issue')).toContainText('All issues')
+  await saved.click()
+  await page.getByRole('button', { name: /Remove saved view/ }).click()
+  await expect(page.locator('.saved-choice')).toHaveCount(0)
+  await expect(btn(page, 'Undo')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.saved-choice')).toBeFocused()
+  await expect(page.locator('.saved-choice')).toContainText('Wakefit · Address issue')
+})
+
+test('switches handoff queues, preserves active filters and inspects the chart by keyboard', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const filters = page.getByRole('group', { name: 'Filter handoffs' })
+  const plot = page.getByRole('slider')
+  await plot.focus()
+  for (const key of ['Home', 'End']) {
+    await plot.press(key)
+    await expect(page.locator('.bar-detail')).toBeInViewport({ ratio: 0.98 })
+    await expect(page.locator('.bar-detail')).toContainText('Total')
+  }
+  await plot.press('Escape')
+  await expect(page.locator('.bar-detail')).toHaveCount(0)
+  await pick(page, 'Filter by brand').click()
+  await accessibility(page)
+  await page.getByRole('option', { name: 'Wakefit', exact: true }).click()
+  await expect(pick(page, 'Filter by brand')).toBeFocused()
+  const noReply = filters.getByRole('button', { name: /No reply/ })
+  await noReply.click()
+  await expect(noReply).toHaveAttribute('aria-pressed', 'true')
+  await btn(page, 'Open inbox').click()
+  await expect(pick(page, 'Queue')).toContainText('No reply')
+  await expect(page).toHaveURL(/phase=silent/)
+  await expect(page).toHaveURL(/brand=Wakefit/)
+})
+
+test('checks coverage, mismatch and step-by-step replay without calling a model', async ({
+  page,
+}) => {
+  await page.route('**/api/desk/reports', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'offline-sample',
+          revision: '1234567',
+          mode: 'offline',
+          at: '2026-12-21T04:30:00.000Z',
+          summary: { total: 3, passed: 2, distinct: 3, date: '2026-12-21T04:30:00.000Z' },
+          results: [
+            {
+              id: '001',
+              lang: 'en',
+              expected: 'reattempt',
+              actual: 'reattempt',
+              pass: true,
+              trace: ['Opened', 'Confirmed'],
+              errors: [],
+            },
+            {
+              id: '002',
+              lang: 'en',
+              expected: 'address_update',
+              actual: 'address_update',
+              pass: true,
+              trace: ['Opened', 'Confirmed'],
+              errors: [],
+            },
+            {
+              id: '003',
+              lang: 'en',
+              expected: 'address_update',
+              actual: 'redirect',
+              pass: false,
+              trace: ['Opened', 'Redirected'],
+              errors: ['Outcome'],
+            },
+          ],
+        },
+      ],
+    }),
+  )
+  await page.goto('/lab')
+  const mismatch = btn(page, 'English · Address correction · 1/2 passed')
+  await btn(page, 'English · Reattempt · 1 of 1 passed').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(mismatch).toBeFocused()
+  await expect(mismatch).toHaveText('1/2')
+  await accessibility(page)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.lab-table tbody tr')).toHaveCount(2)
+  await btn(page, 'Failures only').click()
+  await expect(page.locator('.lab-table tbody tr')).toHaveCount(1)
+  await btn(page, 'Replay scenario 003').click()
+  const step = page.locator('.replay [aria-current="step"]')
+  await expect(step).toHaveText('Opened')
+  await btn(page, 'Next step').click()
+  await expect(step).toHaveText('Redirected')
+  await accessibility(page)
+  await btn(page, 'Previous step').click()
+  await expect(step).toHaveText('Opened')
+  await btn(page, 'Close').click()
+  const first = btn(page, 'English · Reattempt · 1 of 1 passed')
+  await first.focus()
+  await expect(first).toBeFocused()
+  await page.setViewportSize({ width: 320, height: 780 })
+  await expect(page.locator('.coverage thead th').first()).toHaveText('Outcome')
+  await expect(first).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(mismatch).toBeFocused()
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('narrow phone shows the whole queue and exposes all filters', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/')
+  await expect(page.locator('.stat')).toHaveCount(4)
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+  expect(await fits()).toBe(true)
+  const chart = page.getByRole('slider')
+  await chart.scrollIntoViewIfNeeded()
+  await chart.focus()
+  await chart.press('End')
+  await expect(page.locator('.bar-detail')).toBeInViewport({ ratio: 0.95 })
+  expect(await fits()).toBe(true)
+  await page.goto('/shipments')
+  await btn(page, 'Filters').click()
+  await choose(page, 'Issue', 'Delivery deferred')
+  await choose(page, 'Language', 'Tamil')
+  await expect(page.locator('.shipment-results')).toHaveAttribute('aria-busy', 'false')
+  await expect(page.locator('.applied')).toContainText('Tamil')
+  expect(await fits()).toBe(true)
+  await accessibility(page)
+})
+
+test('keyboard triage, shipment evidence and phone navigation share the same case', async ({
+  page,
+}) => {
+  await page.goto('/inbox?phase=all')
+  const queue = page.locator('.queue-item')
+  await expect(queue.nth(1)).toBeVisible()
+  await queue.first().focus()
+  await page.keyboard.press('End')
+  await expect(queue.last()).toBeFocused()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowDown')
+  await expect(queue.nth(1)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(queue.nth(1)).toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('.thread-body')).toBeVisible()
+  const tracking = (await page.locator('.conversation-id .mono').innerText()).trim()
+  const timeline = page.getByRole('button', { name: /^Timeline/ })
+  await timeline.click()
+  await expect(page.locator('.journal li').first()).toBeVisible()
+  await accessibility(page)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await expect(page.locator('.queue')).not.toBeVisible()
+  await btn(page, 'Show case details').click()
+  await expect(page.getByRole('dialog').locator('.journal li').first()).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Details' }).click()
+  await expect(page.getByRole('dialog')).toContainText(tracking)
+  await accessibility(page)
+  await btn(page, 'Close').click()
+  await btn(page, 'All conversations').click()
+  await expect(queue.nth(1)).toBeVisible()
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test.describe('Synthetic sandbox writes', () => {
   test.skip(
     !process.env.SYNTHETIC_WRITES,
@@ -199,6 +501,7 @@ test.describe('Synthetic sandbox writes', () => {
   }) => {
     await trial(page)
     await btn(page, 'Reschedule').click()
+    await accessibility(page)
     const dates = page.locator('.chat-edit .choices').first().getByRole('button')
     await dates.last().click()
     await btn(page, 'morning').click()
@@ -289,14 +592,61 @@ test.describe('Synthetic sandbox writes', () => {
     await expect(input).toBeVisible()
     await chat.bringToFront()
     await expect(chat.locator('.support-note')).toContainText('A person')
-    await send(chat, 'Can somebody help me?')
+    const question = 'Can somebody help me?'
+    const customerInput = chat.getByRole('textbox', { name: 'Customer message' })
+    await chat.route(
+      '**/api/chat/*/messages',
+      async (route) => {
+        const res = await route.fetch()
+        expect(res.ok()).toBe(true)
+        await route.abort('failed')
+      },
+      { times: 1 },
+    )
+    await customerInput.fill(question)
+    await btn(chat, 'Send message').click()
+    await expect(chat.getByRole('alert')).toContainText('Couldn’t confirm')
+    await expect(customerInput).toHaveValue(question)
+    await expect(chat.locator('.customer-log').getByText(question, { exact: true })).toHaveCount(1)
+    await send(chat, question)
+    await expect(chat.locator('.customer-log').getByText(question, { exact: true })).toHaveCount(1)
     await page.bringToFront()
     await expect(page.locator('.thread-body')).toContainText('Can somebody help me?')
     await input.fill('I promise a discount')
     await btn(page, 'Send operator reply').click()
     await expect(page.getByText(/Remove financial promises/)).toBeVisible()
+    await expect(btn(page, 'Hand back')).toBeDisabled()
     await input.fill('I can help with the delivery time.')
+    await expect(page.getByText(/Remove financial promises/)).toHaveCount(0)
+    // A draft stays with its case when the operator reads a different one.
+    await btn(page, 'Reset search').click()
+    await choose(page, 'Queue', 'Every case')
+    await page.locator('.queue-item').nth(1).click()
+    await expect(page.locator('.conversation-id')).not.toContainText(active.item.awb)
+    await choose(page, 'Queue', 'Assigned to me')
+    await expect(input).toHaveValue('I can help with the delivery time.')
+    // Drop a successful reply at the browser boundary. Retrying the unchanged
+    // draft must record one operator message and one timeline event.
+    await page.route(
+      '**/api/desk/cases/*/operate',
+      async (route) => {
+        const response = await route.fetch()
+        expect(response.ok()).toBe(true)
+        await route.abort('failed')
+      },
+      { times: 1 },
+    )
     await btn(page, 'Send operator reply').click()
+    await expect(page.getByText(/Couldn’t confirm delivery/)).toBeVisible()
+    await btn(page, 'Send operator reply').click()
+    await expect(input).toHaveValue('')
+    const after = await (await page.request.get('/api/desk/cases/' + id)).json()
+    expect(
+      after.timeline.filter((event: { label: string }) => event.label === 'Operator replied'),
+    ).toHaveLength(1)
+    expect(
+      after.messages.filter((msg: { sender: string }) => msg.sender === 'operator'),
+    ).toHaveLength(1)
     await chat.bringToFront()
     await expect(chat.locator('.customer-log')).toContainText('I can help with the delivery time.')
     await expect(chat.locator('.customer-log')).not.toContainText('discount')
@@ -391,8 +741,13 @@ test.describe('Synthetic sandbox writes', () => {
     const form = page.locator('.chat-edit')
     await btn(page, 'முகவரி மாற்று').click()
     const fields = form.locator('input')
+    await fields.nth(3).fill('42')
+    await fields.nth(3).blur()
+    await expect(form.getByRole('alert')).toContainText('அஞ்சல்')
+    await expect(fields.nth(3)).toHaveAttribute('aria-invalid', 'true')
     for (const [i, text] of ['Flat 3B, Fiction Street', 'Library', 'Chennai', '999999'].entries())
       await fields.nth(i).fill(text)
+    await expect(form.getByRole('alert')).toHaveCount(0)
     await form.getByRole('button', { name: 'உரையாடலில் சரிபார்' }).click()
     await expect(page.locator('.customer-log .bubble p').last()).toContainText('சேவை இல்லை')
     await send(page, '600020')
@@ -465,7 +820,10 @@ test.describe('Synthetic sandbox writes', () => {
   test('phone chat switches to Hindi and recognises a native-script opt-out', async ({ page }) => {
     await page.setViewportSize({ width: 380, height: 805 })
     await trial(page, 'Cash unavailable')
+    const draft = page.getByRole('textbox', { name: 'Customer message' })
+    await draft.fill('Can I change the time?')
     await choose(page, 'Language', 'हिंदी')
+    await expect(draft).toHaveValue('Can I change the time?')
     await expect(page.locator('.customer-log .bubble p').last()).toContainText(/[\u0900-\u097F]/)
     await send(page, 'संदेश भेजना बंद करो')
     await expect(page.locator('.customer-end')).toContainText('संदेश बंद हैं')

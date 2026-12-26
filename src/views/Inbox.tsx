@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
+  ArrowDown,
   ArrowLeft,
   ClipboardCopy,
   Ellipsis,
@@ -19,7 +20,7 @@ import { toast } from 'sonner'
 import type { CaseListItem, Conversation } from '../../shared/console'
 import type { PageProps } from '../Desk'
 import { reasons } from '../../shared/domain'
-import { ago, languages, outcomeNames } from '../format'
+import { ago, languages, outcomeNames, stamp } from '../format'
 import {
   go,
   linkURL,
@@ -27,7 +28,7 @@ import {
   query,
   reloadDesk,
   request,
-  useDebounce,
+  RequestError,
   useDetail,
   useList,
   useLocation,
@@ -52,6 +53,7 @@ import { useMedia } from '../useMedia'
 const queueOptions = [
   ['open', 'All open'],
   ['engaged', 'Replied · needs agent'],
+  ['silent', 'No reply · needs agent'],
   ['attention', 'Needs attention'],
   ['disputed', 'Disputed reports'],
   ['unverified', 'Unverified writes'],
@@ -72,7 +74,26 @@ function hint(x: CaseListItem) {
   if (x.phase === 'syncing') return 'Checking the TMS'
   return x.reminded ? 'Reminder sent' : 'Waiting for a reply'
 }
+// Retain a draft only while the inbox is mounted. Reuse its nonce if the
+// operator retries after a connection drops. Never put the text in storage.
+type Drafts = Map<string, { text: string; nonce: string }>
+function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.queue-item'))
+  const index = buttons.indexOf(event.target as HTMLButtonElement)
+  if (index === -1) return
+  const targets: Record<string, number> = {
+    ArrowDown: index + 1,
+    ArrowUp: index - 1,
+    Home: 0,
+    End: buttons.length - 1,
+  }
+  if (!Object.hasOwn(targets, event.key)) return
+  event.preventDefault()
+  buttons[targets[event.key]!]?.focus()
+}
 function Thread({
+  drafts,
   data,
   back,
   showDetails,
@@ -80,6 +101,7 @@ function Thread({
   preview,
   refresh,
 }: {
+  drafts: Drafts
   data: Conversation
   back: () => void
   showDetails: () => void
@@ -88,7 +110,22 @@ function Thread({
   refresh: () => void
 }) {
   const { item: x } = data
-  const [reply, setReply] = useState('')
+  const [reply, setReply] = useState(() => (x.owner === 'me' ? (drafts.get(x.id)?.text ?? '') : ''))
+  const [problem, warn] = useState('')
+  const [unseen, markUnseen] = useState(false)
+  const following = useRef(true)
+  function scrollToLatest() {
+    const el = scroll.current
+    if (el) el.scrollTop = el.scrollHeight
+    following.current = true
+    markUnseen(false)
+  }
+  function edit(text: string) {
+    setReply(text)
+    warn('')
+    if (text) drafts.set(x.id, { text, nonce: crypto.randomUUID() })
+    else drafts.delete(x.id)
+  }
   const [pending, setPending] = useState('')
   const [resolve, confirm] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
@@ -98,18 +135,25 @@ function Thread({
   const small = useMedia('(max-width:765px)')
   const hideDetails = useMedia('(max-width:1160px)')
   const busy = Boolean(pending)
-  useEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
-  }, [data.messages.at(-1)?.id, mine])
-  useEffect(() => {
-    if (mine) box.current?.focus()
-  }, [mine])
+  const verifying = data.receipts.some((r) => r.status === 'pending' || r.status === 'sending')
+  useLayoutEffect(() => {
+    if (following.current || data.messages.at(-1)?.sender === 'operator') scrollToLatest()
+    else markUnseen(true)
+  }, [data.messages.at(-1)?.id])
+  useLayoutEffect(() => {
+    if (mine && !terminal) {
+      // Focus the reply box without moving the queue.
+      box.current?.focus({ preventScroll: true })
+      if (following.current) scrollToLatest()
+    } else if (drafts.has(x.id)) edit('')
+  }, [mine, terminal])
   async function act(which: string) {
     if (busy) return
     // The first desktop result is implicitly selected. Pin it before a
     // takeover removes it from the unassigned queue or the team reorders it.
     pin()
     setPending(which)
+    warn('')
     try {
       const url = '/desk/cases/' + x.id
       if (which === 'preview' || which === 'copy') {
@@ -125,9 +169,11 @@ function Thread({
       } else {
         await request(url + '/operate', {
           action: which,
-          ...(which === 'reply' ? { text: reply.trim(), nonce: crypto.randomUUID() } : {}),
+          ...(which === 'reply'
+            ? { text: reply.trim(), nonce: drafts.get(x.id)?.nonce ?? crypto.randomUUID() }
+            : {}),
         })
-        if (which === 'reply') setReply('')
+        if (which === 'reply' || which === 'resolve' || which === 'release') edit('')
         if (which === 'take') toast.success('You’re in control. Automation is paused.')
         if (which === 'release') toast.success('Assistant resumed')
         if (which === 'resolve') toast.success('Case closed by operator')
@@ -136,7 +182,14 @@ function Thread({
       refresh()
       await reloadDesk()
     } catch (e) {
-      notifyError(e)
+      if (which === 'reply') {
+        warn(
+          e instanceof RequestError
+            ? e.message
+            : 'Couldn’t confirm delivery. Check the chat before retrying.',
+        )
+        box.current?.focus()
+      } else notifyError(e)
       refresh()
     } finally {
       setPending('')
@@ -189,7 +242,7 @@ function Thread({
           {!terminal && (
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
-                <Button size="icon" variant="ghost" aria-label="More actions">
+                <Button size="icon" variant="ghost" aria-label="More actions" disabled={busy}>
                   <Ellipsis />
                 </Button>
               </DropdownMenu.Trigger>
@@ -207,7 +260,11 @@ function Thread({
                     Shipment history
                   </DropdownMenu.Item>
                   {mine && (
-                    <DropdownMenu.Item className="drop-item" onSelect={() => confirm(true)}>
+                    <DropdownMenu.Item
+                      className="drop-item"
+                      disabled={verifying}
+                      onSelect={() => confirm(true)}
+                    >
                       <ShieldCheck size={15} />
                       Resolve manually
                     </DropdownMenu.Item>
@@ -223,14 +280,26 @@ function Thread({
         <i /> <span>{languages[x.lang]}</span>
         <Tag item={x} />
       </div>
-      <div
-        className="thread-body"
-        ref={scroll}
-        role="region"
-        aria-label="Conversation history"
-        tabIndex={0}
-      >
-        <ChatLog messages={data.messages} />
+      <div className="thread-history">
+        <div
+          className="thread-body"
+          onScroll={(event) => {
+            const el = event.currentTarget
+            following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 46
+            if (following.current) markUnseen(false)
+          }}
+          ref={scroll}
+          role="region"
+          aria-label="Conversation history"
+          tabIndex={0}
+        >
+          <ChatLog messages={data.messages} />
+        </div>
+        {unseen && (
+          <Button className="new-message" size="sm" onClick={scrollToLatest}>
+            <ArrowDown /> New messages
+          </Button>
+        )}
       </div>
       <div className="thread-foot">
         {terminal ? (
@@ -246,12 +315,17 @@ function Thread({
                 You’re in control
               </span>
               {data.manualOnly ? (
-                <Button variant="link" onClick={() => confirm(true)} disabled={busy}>
+                <Button variant="link" onClick={() => confirm(true)} disabled={busy || verifying}>
                   <ShieldCheck />
                   Resolve manually
                 </Button>
               ) : (
-                <Button variant="link" onClick={() => act('release')} disabled={busy}>
+                <Button
+                  variant="link"
+                  onClick={() => act('release')}
+                  disabled={busy || verifying || !!reply.trim()}
+                  title={reply.trim() ? 'Send or clear your draft first' : undefined}
+                >
                   <RotateCcw />
                   Hand back
                 </Button>
@@ -272,7 +346,10 @@ function Thread({
                 placeholder="Reply as an operator…"
                 aria-label="Operator reply"
                 value={reply}
-                onChange={(e) => setReply(e.target.value)}
+                readOnly={busy}
+                aria-describedby="operator-note"
+                aria-invalid={problem ? true : undefined}
+                onChange={(e) => edit(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
@@ -291,9 +368,19 @@ function Thread({
                 <SendHorizontal />
               </Button>
             </form>
-            <div className="operator-note">
-              No offers, financial promises or sensitive data.{' '}
-              <button onClick={() => confirm(true)}>Resolve case</button>
+            <div className="operator-note" id="operator-note">
+              {problem ? (
+                <span role="alert">{problem}</span>
+              ) : verifying ? (
+                <span>Waiting for TMS verification before handing back or closing.</span>
+              ) : (
+                <span>No offers, financial promises or sensitive data.</span>
+              )}
+              {!data.manualOnly && (
+                <button disabled={busy || verifying} onClick={() => confirm(true)}>
+                  Resolve case
+                </button>
+              )}
             </div>
           </>
         ) : (
@@ -336,7 +423,12 @@ function Thread({
       >
         <div className="modal-content flex gap-2 justify-end">
           <Button onClick={() => confirm(false)}>Keep open</Button>
-          <Button variant="primary" onClick={() => act('resolve')} busy={pending === 'resolve'}>
+          <Button
+            variant="primary"
+            onClick={() => act('resolve')}
+            disabled={verifying || !mine || terminal}
+            busy={pending === 'resolve'}
+          >
             Resolve case
           </Button>
         </div>
@@ -356,7 +448,8 @@ export default function Inbox({ preview, start }: PageProps) {
     days = '0',
   } = Object.fromEntries(url.searchParams)
   const [term, set] = useState(search)
-  const value = useDebounce(term)
+  const drafts = useRef<Drafts>(new Map())
+  const list = useRef<HTMLDivElement>(null)
   const [side, show] = useState(false)
   const small = useMedia('(max-width:765px)')
   const params = { phase, search, page, brand, days }
@@ -366,13 +459,19 @@ export default function Inbox({ preview, start }: PageProps) {
   const select = (key?: string) => go(query('/inbox' + (key ? '/' + key : ''), params))
   const change = (f: Record<string, string>) =>
     go(query('/inbox', { ...params, page: '1', ...f }), true)
+  useEffect(() => set(search), [search])
   useEffect(() => {
-    if (search !== value) change({ search: value })
-  }, [value])
+    if (term === search) return
+    const timer = window.setTimeout(() => change({ search: term }), 240)
+    return () => window.clearTimeout(timer)
+  }, [term, search, phase, brand, days, page, selected])
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [phase, search, page, brand, days])
   const detail = focused.data
   return (
     <div className={cn('inbox', selected && 'selected')}>
-      <section className="queue">
+      <section aria-label="Conversation queue" className="queue">
         <div className="queue-head">
           <div className="flex justify-between items-center">
             <h1>Rescue inbox</h1>
@@ -391,7 +490,7 @@ export default function Inbox({ preview, start }: PageProps) {
               onChange={(e) => set(e.target.value)}
             />
             {term && (
-              <button aria-label="Reset search" onClick={() => set('')}>
+              <button type="button" aria-label="Reset search" onClick={() => set('')}>
                 <X size={15} />
               </button>
             )}
@@ -408,16 +507,18 @@ export default function Inbox({ preview, start }: PageProps) {
               <button
                 className="remove-filter"
                 onClick={() => change({ brand: '', days: '0' })}
+                aria-label="Clear overview filters"
                 title="Clear overview filters"
               >
-                {brand || days + 'd'} <X size={13} />
+                <span>{[brand, days !== '0' && days + 'd'].filter(Boolean).join(' · ')}</span>{' '}
+                <X size={13} />
               </button>
             ) : (
               <span>{listing.data?.total.toLocaleString('en-IN') ?? '—'}</span>
             )}
           </div>
         </div>
-        <div className="queue-items">
+        <div className="queue-items" onKeyDown={moveFocus} ref={list}>
           {listing.isError ? (
             <Failed retry={listing.refetch} />
           ) : !listing.data ? (
@@ -435,7 +536,9 @@ export default function Inbox({ preview, start }: PageProps) {
                 <Avatar name={row.name} />
                 <div>
                   <strong>{row.name}</strong>
-                  <time>{ago(row.touched)}</time>
+                  <time dateTime={row.touched} title={stamp(row.touched) + ' IST'}>
+                    {ago(row.touched)}
+                  </time>
                   <span>
                     {row.brand} · {row.awb.slice(-6)}
                   </span>
@@ -451,9 +554,10 @@ export default function Inbox({ preview, start }: PageProps) {
         </div>
         {listing.data && <Pager {...listing.data} change={(n) => change({ page: String(n) })} />}
       </section>
-      <section className="thread">
+      <section className="thread" aria-label="Conversation">
         {detail ? (
           <Thread
+            drafts={drafts.current}
             key={detail.item.id}
             data={detail}
             preview={preview}
@@ -464,6 +568,8 @@ export default function Inbox({ preview, start }: PageProps) {
             }}
             refresh={() => focused.refetch()}
           />
+        ) : !id && listing.isLoading ? (
+          <Loading label="Loading conversations…" />
         ) : !id ? (
           <Empty
             title="Choose a conversation"

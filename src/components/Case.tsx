@@ -1,17 +1,15 @@
 import { guidance } from '../../shared/review'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Bot,
   CheckCheck,
+  Clock3,
   ChevronDown,
-  Clock,
   Headset,
-  Package,
   ReceiptText,
   ShieldCheck,
-  UserRound,
+  Check,
+  Copy as CopyIcon,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import {
   stamp,
   time,
@@ -27,50 +25,46 @@ import type { Conversation, Message, Receipt } from '../../shared/console'
 import { reasons } from '../../shared/domain'
 
 export function Copy({ text, label = 'Copy tracking number' }: { text: string; label?: string }) {
+  const [status, set] = useState('')
+  useEffect(() => {
+    if (!status) return
+    const timer = window.setTimeout(() => set(''), 2100)
+    return () => window.clearTimeout(timer)
+  }, [status])
   return (
-    <Tip text={label}>
+    <Tip text={status || label}>
       <button
         type="button"
         className="copy-control"
-        aria-label={label}
+        aria-label={status || label}
+        data-copied={status === 'Copied to clipboard' || undefined}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(text)
-            toast.success('Copied to clipboard')
+            set('Copied to clipboard')
           } catch {
-            toast.error('Clipboard unavailable. Select the text to copy it.')
+            set('Select the text to copy it.')
           }
         }}
       >
-        <CopyIcon />
+        {status === 'Copied to clipboard' ? <Check size={14} /> : <CopyIcon size={14} />}
+        <span className="sr-only" role="status">
+          {status}
+        </span>
       </button>
     </Tip>
   )
 }
-function CopyIcon() {
-  return (
-    <svg
-      viewBox="0 0 18 18"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-    >
-      <rect x="6" y="6" width="10" height="10" rx="2" />
-      <path d="M4 12a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2" />
-    </svg>
-  )
-}
-
 export function ChatLog({
   messages,
   customer = false,
   typing = false,
+  pending,
 }: {
   messages: Message[]
   customer?: boolean
   typing?: boolean
+  pending?: string
 }) {
   return (
     <div
@@ -89,7 +83,9 @@ export function ChatLog({
             ? 'Customer'
             : m.sender === 'operator'
               ? 'Operator'
-              : 'AI assistant'
+              : m.sender === 'system'
+                ? 'System'
+                : 'AI assistant'
         return (
           <div key={m.id}>
             {(!previous || dayLabel(previous.at) !== day) && (
@@ -99,18 +95,7 @@ export function ChatLog({
             )}
             <div className={cn('bubble-wrap', self && 'mine', m.sender === 'operator' && 'staff')}>
               <div className="bubble">
-                {!customer && (
-                  <strong>
-                    {m.sender === 'operator' ? (
-                      <Headset />
-                    ) : m.sender === 'agent' ? (
-                      <Bot />
-                    ) : (
-                      <UserRound />
-                    )}
-                    {name}
-                  </strong>
-                )}
+                {!customer && <strong>{name}</strong>}
                 {customer && !self && m.sender === 'operator' && (
                   <strong>
                     <Headset /> Operator
@@ -121,7 +106,13 @@ export function ChatLog({
                   <time dateTime={m.at} title={stamp(m.at) + ' IST'}>
                     {time(m.at)}
                   </time>
-                  {self ? <CheckCheck aria-label="Sent" /> : null}
+                  {self &&
+                    customer &&
+                    (m.id === pending ? (
+                      <Clock3 aria-label="Sending" />
+                    ) : (
+                      <CheckCheck aria-label="Sent" />
+                    ))}
                 </div>
               </div>
             </div>
@@ -239,7 +230,7 @@ function History({ c }: { c: Conversation }) {
           {r.detail ? <p>{humanize(r.detail)}</p> : null}
           <small>
             {r.otherAttempt ? 'Attempt ' + r.otherAttempt + ' · ' : ''}
-            {r.actor} · {stamp(r.at)}
+            {r.actor} · <time dateTime={r.at}>{stamp(r.at)} IST</time>
           </small>
         </li>
       ))}
@@ -318,10 +309,7 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
               </div>
             )}
             <div className="info-section">
-              <h3>
-                <Package />
-                Shipment
-              </h3>
+              <h3>Shipment</h3>
               <dl className="pair-list">
                 <div>
                   <dt>AWB</dt>
@@ -352,10 +340,7 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
               </dl>
             </div>
             <div className="info-section">
-              <h3>
-                <TruckIcon />
-                Failed delivery
-              </h3>
+              <h3>Failed delivery</h3>
               <strong>{reasons[x.reason]}</strong>
               <p className="muted">
                 Attempt {x.attempt} · {stamp(x.failed)}
@@ -365,10 +350,7 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
               </blockquote>
             </div>
             <div className="info-section">
-              <h3>
-                <Bot />
-                Conversation
-              </h3>
+              <h3>Conversation</h3>
               <dl className="pair-list">
                 <div>
                   <dt>Language</dt>
@@ -427,7 +409,4 @@ export function CaseDetails({ c, drawer = false }: { c: Conversation; drawer?: b
       </div>
     </>
   )
-}
-function TruckIcon() {
-  return <Clock />
 }

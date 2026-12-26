@@ -206,6 +206,22 @@ it('invalidates a delayed inference completion on takeover and refuses an operat
   await operate(ctx, guest, id, { action: 'release' })
   expect((await info(id)).item.phase).toBe('active')
 })
+it('keeps one operator reply and timeline entry if a send response is lost', async () => {
+  const id = await testCase('X-DRAFT')
+  await operate(ctx, guest, id, { action: 'take' })
+  const sent = commandInput.parse({
+    action: 'reply',
+    nonce: secret(),
+    text: 'Is there a landmark near the building?',
+  })
+  await operate(ctx, guest, id, sent)
+  const version = (await info(id)).item.version
+  await operate(other, guest, id, sent)
+  const record = await info(id)
+  expect(record.messages.filter((v) => v.sender === 'operator')).toHaveLength(1)
+  expect(record.timeline.filter((v) => v.label === 'Operator replied')).toHaveLength(1)
+  expect(record.item.version).toEqual(version)
+})
 it('withdraws contact during model work and suppresses reminders across that contact', async () => {
   const phone = '00000' + '00001'
   const before = await snapshot(ctx, admin, { brand: '', days: 0 })
@@ -289,6 +305,17 @@ it('sends just one reminder through competing schedulers and later hands off', a
   await silence(ctx)
   expect((await info(id)).item.phase).toBe('human')
   expect((await info(id)).messages).toHaveLength(2)
+  const waiting = (phase: string) =>
+    list(ctx, guest, listQuery.parse({ phase, search: 'X-LATE' })).then((r) => r.total)
+  expect(await waiting('attention')).toBe(1)
+  expect(await waiting('silent')).toBe(1)
+  expect(await waiting('engaged')).toBe(0)
+  const metrics = await snapshot(ctx, guest, { brand: '', days: 0 })
+  expect(metrics.silence).toBe((await list(ctx, guest, listQuery.parse({ phase: 'silent' }))).total)
+  await operate(ctx, guest, id, { action: 'take' })
+  expect(await waiting('silent')).toBe(0)
+  expect(await waiting('attention')).toBe(0)
+  expect(await waiting('mine')).toBe(1)
 })
 it('expires abandoned turns and blocks stale authorization after a brand edit', async () => {
   const id = await testCase('X-CHANGE')

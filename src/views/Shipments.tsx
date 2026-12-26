@@ -3,14 +3,14 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import {
   ArrowRight,
   ChevronRight,
-  MessageSquarePlus,
+  MessageCirclePlus,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react'
 import type { PageProps } from '../Desk'
-import { go, openCase, query, useDebounce, useDetail, useList, useLocation } from '../api'
-import { ago, languages, money, phaseNames, stamp } from '../format'
+import { go, openCase, query, useDetail, useList, useLocation } from '../api'
+import { ago, languages, money, stamp } from '../format'
 import { reasons } from '../../shared/domain'
 import type { CaseListItem } from '../../shared/console'
 import {
@@ -24,44 +24,33 @@ import {
   Loading,
   Empty,
   Failed,
-  reasonOptions,
-  langOptions,
 } from '../components/ui'
 import { CaseDetails } from '../components/Case'
 
-const phases = [
-  { label: 'All statuses', value: '' },
-  { label: 'Open', value: 'open' },
-  { label: 'Contacted', value: 'contacted' },
-  { label: 'Disputed reports', value: 'disputed' },
-  { label: 'Recovered', value: 'rescued' },
-  { label: 'All dispositions', value: 'terminal' },
-  ...Object.entries(phaseNames).map(([value, label]) => ({ value, label })),
-]
+import { SavedViews } from '../components/SavedViews'
+import { choices, criteria, defaults, viewFrom, type View } from '../shipmentViews'
+import '../shipments.css'
+
 export default function Shipments({ profile, start }: PageProps) {
   const loc = useLocation()
-  const {
-    page = '1',
-    phase = '',
-    search = '',
-    brand = '',
-    reason = '',
-    attempt = '',
-    lang = '',
-    sort = 'active',
-    days = '0',
-    case: caseId,
-  } = Object.fromEntries(loc.searchParams)
+  const { page = '1', search = '', case: caseId } = Object.fromEntries(loc.searchParams)
+  const options = useMemo(() => choices(Object.keys(profile.policies)), [profile.policies])
+  const view = viewFrom(Object.fromEntries(loc.searchParams), options)
+  const { brand, reason, attempt, phase, lang, sort, days } = view
   const [term, set] = useState(search)
-  const debounced = useDebounce(term)
-  const [more, showMore] = useState(Boolean(lang || attempt || days !== '0'))
+  const extra =
+    Number(!!lang) + Number(!!attempt) + Number(days !== '0') + Number(sort !== 'active')
+  const [more, showMore] = useState(!!extra)
   const filter = { search, brand, reason, attempt, phase, lang, sort, days, page }
-  const change = (v: Record<string, string>, replace = true) =>
-    go(query('/shipments', { ...filter, page: '1', ...v }), replace)
+  const change = (f: Record<string, string>, replace = true) =>
+    go(query('/shipments', { ...filter, page: '1', ...f }), replace)
+  useEffect(() => set(search), [search])
   useEffect(() => {
-    if (debounced !== search) change({ search: debounced })
-  }, [debounced])
-  const data = useList({ ...filter, limit: 15 })
+    if (term === search) return
+    const timer = window.setTimeout(() => change({ search: term }), 240)
+    return () => clearTimeout(timer)
+  }, [term, loc.href])
+  const data = useList({ ...filter, limit: 15 }, 30, true, true)
   const detail = useDetail(caseId)
   const select = (id: string) => change({ case: id, page }, false)
   const rows = data.data?.items || []
@@ -133,6 +122,11 @@ export default function Shipments({ profile, start }: PageProps) {
     manualPagination: true,
     getRowId: (r) => r.id,
   })
+  const useView = (v: View) => {
+    set('')
+    showMore(Boolean(v.attempt || v.lang || v.days !== '0' || v.sort !== 'active'))
+    change({ ...v, search: '' }, false)
+  }
   const reset = () => {
     set('')
     go('/shipments', true)
@@ -141,147 +135,160 @@ export default function Shipments({ profile, start }: PageProps) {
     <>
       <Title name="Shipments" description="Shared reports and your private trials">
         <Button variant="primary" onClick={start}>
-          <MessageSquarePlus />
+          <MessageCirclePlus />
           Try a rescue
         </Button>
       </Title>
-      <section className="card shipment-list">
-        <div className="toolbar">
-          <label className="field-search">
+      <section className="shipment-list">
+        <div className="shipment-toolbar">
+          <div className="field-search">
             <Search />
             <input
               aria-label="Search shipments"
               placeholder="AWB, brand or city"
               value={term}
+              maxLength={64}
               onChange={(e) => set(e.target.value)}
             />
             {term && (
-              <button aria-label="Clear search" onClick={() => set('')}>
+              <button aria-label="Clear search" className="clear-field" onClick={() => set('')}>
                 <X size={14} />
               </button>
             )}
-          </label>
+          </div>
           <Picker
             label="Brand"
             value={brand}
-            options={[
-              { value: '', label: 'All brands' },
-              ...Object.keys(profile.policies).map((b) => ({ value: b, label: b })),
-            ]}
+            options={options.brand}
             onChange={(brand) => change({ brand })}
           />
           <Picker
             label="Status"
             value={phase}
-            options={phases}
+            options={options.phase}
             onChange={(phase) => change({ phase })}
           />
           <Picker
             label="Issue"
             value={reason}
-            options={[{ value: '', label: 'All issues' }, ...reasonOptions]}
+            options={options.reason}
             onChange={(reason) => change({ reason })}
           />
-          <Button
-            variant={more ? 'primary' : 'outline'}
-            onClick={() => showMore(!more)}
-            aria-expanded={more}
-          >
+          <Button className="more-filters" onClick={() => showMore(!more)} aria-expanded={more}>
             <SlidersHorizontal />
-            Filters
+            Filters{extra > 0 && <span>{extra}</span>}
           </Button>
+          <SavedViews active={view} options={options} useView={useView} />
         </div>
         {more && (
-          <div className="toolbar extra">
+          <div className="more-toolbar">
             <Picker
               label="Attempts"
               value={attempt}
-              options={[
-                { value: '', label: 'All attempts' },
-                { value: '1', label: 'First attempt' },
-                { value: '2', label: 'Second attempt' },
-              ]}
+              options={options.attempt}
               onChange={(attempt) => change({ attempt })}
             />
             <Picker
               label="Language"
               value={lang}
-              options={[{ value: '', label: 'All languages' }, ...langOptions]}
+              options={options.lang}
               onChange={(lang) => change({ lang })}
             />
             <Picker
               label="Time"
               value={days}
-              options={[
-                { value: '0', label: 'All time' },
-                { value: '1', label: 'Last 24 hours' },
-                { value: '7', label: 'Last 7 days' },
-                { value: '30', label: 'Last 30 days' },
-              ]}
+              options={options.days}
               onChange={(days) => change({ days })}
             />
             <Picker
               label="Order"
               value={sort}
-              options={[
-                { value: 'active', label: 'Recent activity' },
-                { value: 'latest', label: 'Latest attempt' },
-                { value: 'oldest', label: 'Oldest attempt' },
-              ]}
+              options={options.sort}
               onChange={(sort) => change({ sort })}
             />
+          </div>
+        )}
+        {criteria.some((k) => view[k] !== defaults[k]) || search ? (
+          <div className="applied">
+            {criteria
+              .filter((k) => view[k] !== defaults[k])
+              .map((k) => {
+                const label = options[k].find((o) => o.value === view[k])?.label
+                return (
+                  <button
+                    key={k}
+                    aria-label={'Remove filter · ' + label}
+                    onClick={() => change({ [k]: defaults[k] })}
+                  >
+                    {label}
+                    <X size={13} />
+                  </button>
+                )
+              })}
             <Button variant="link" onClick={reset}>
               Clear filters
             </Button>
           </div>
-        )}
-        {!data.data ? (
-          data.isError ? (
-            <Failed retry={data.refetch} />
-          ) : (
-            <Loading />
-          )
-        ) : !data.data.total ? (
-          <Empty
-            title="No shipments found"
-            body="Try a different AWB or remove a filter."
-            action={<Button onClick={reset}>Clear filters</Button>}
-          />
-        ) : (
-          <>
-            <div className="scroll-table">
-              <table className="data-table">
-                <thead>
-                  {table.getHeaderGroups().map((g) => (
-                    <tr key={g.id}>
-                      {g.headers.map((h) => (
-                        <th key={h.id}>{flexRender(h.column.columnDef.header, h.getContext())}</th>
-                      ))}
-                    </tr>
-                  ))}
-                </thead>
-                <tbody>
-                  {table.getRowModel().rows.map((row) => (
-                    <tr key={row.id} onClick={() => select(row.id)}>
-                      {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pager
-              {...data.data}
-              change={(page) => {
-                change({ page: String(page) })
-                window.scrollTo(0, 0)
-              }}
+        ) : null}
+        <div
+          className="shipment-results"
+          inert={data.isPlaceholderData}
+          aria-busy={data.isPlaceholderData}
+        >
+          {!data.data ? (
+            data.isError ? (
+              <Failed retry={data.refetch} />
+            ) : (
+              <Loading />
+            )
+          ) : !data.data.total ? (
+            <Empty
+              title="No shipments found"
+              body="Try a different AWB or remove a filter."
+              action={<Button onClick={reset}>Clear filters</Button>}
             />
-          </>
-        )}
+          ) : (
+            <>
+              <div className="scroll-table">
+                <table className="data-table">
+                  <thead>
+                    {table.getHeaderGroups().map((g) => (
+                      <tr key={g.id}>
+                        {g.headers.map((h) => (
+                          <th scope="col" key={h.id}>
+                            {h.column.id === 'open' ? (
+                              <span className="sr-only">Details</span>
+                            ) : (
+                              flexRender(h.column.columnDef.header, h.getContext())
+                            )}
+                          </th>
+                        ))}
+                      </tr>
+                    ))}
+                  </thead>
+                  <tbody>
+                    {table.getRowModel().rows.map((row) => (
+                      <tr key={row.id} onClick={() => select(row.id)}>
+                        {row.getVisibleCells().map((cell) => (
+                          <td key={cell.id}>
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pager
+                {...data.data}
+                change={(page) => {
+                  change({ page: String(page) })
+                  window.scrollTo(0, 0)
+                }}
+              />
+            </>
+          )}
+        </div>
       </section>
       <Modal
         open={Boolean(caseId)}

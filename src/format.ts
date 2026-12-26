@@ -1,4 +1,4 @@
-import type { ActionKind, Phase, Reason } from '../shared/domain'
+import type { ActionKind, Phase } from '../shared/domain'
 import type { Lang } from '../shared/interpret'
 
 const zone = 'Asia/Kolkata'
@@ -13,13 +13,6 @@ export const nativeNames: Record<Lang, string> = {
   hi: 'हिंदी',
   hinglish: 'Hinglish',
   ta: 'தமிழ்',
-}
-export const palette: Record<Reason, string> = {
-  CUSTOMER_NOT_REACHABLE: '#0d9c88',
-  ADDRESS_ISSUE: '#627ae2',
-  FUTURE_DELIVERY_REQUESTED: '#ee9d3d',
-  CUSTOMER_REFUSED: '#ea7278',
-  COD_NOT_READY: '#a17add',
 }
 export const phaseNames: Record<Phase, string> = {
   waiting: 'Awaiting reply',
@@ -42,12 +35,17 @@ export const outcomeNames: Record<ActionKind | string, string> = {
   suppressed: 'Contact suppressed',
 }
 export const count = (v: number) => v.toLocaleString('en-IN')
+const pct = new Intl.NumberFormat('en-IN', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+export const percentage = (value: number | null) => (value == null ? '—' : pct.format(value) + '%')
 export const money = (value: number) =>
   '₹' + value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
 export function duration(v: number | null) {
   if (v == null) return '—'
-  if (v < 60) return Math.max(1, Math.round(v)) + 's'
-  const min = Math.floor(v / 60)
+  if (v < 59.5) return Math.max(1, Math.round(v)) + 's'
+  const min = Math.round(v / 60)
   const hrs = Math.floor(min / 60)
   if (!hrs) return min + 'm'
   return hrs + 'h' + (min % 60 ? ' ' + (min % 60) + 'm' : '')

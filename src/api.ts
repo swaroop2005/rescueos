@@ -1,4 +1,4 @@
-import { QueryClient, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import type {
@@ -103,10 +103,11 @@ for (const event of ['pointerdown', 'keydown', 'scroll', 'focus'])
     },
     { passive: true },
   )
-export function useLive<T>(path: string | undefined, seconds: number) {
+export function useLive<T>(path: string | undefined, seconds: number, retain = false) {
   const result = useQuery<T>({
     queryKey: [path],
     enabled: !!path,
+    placeholderData: retain ? keepPreviousData : undefined,
     queryFn: ({ signal }) => request<T>(path!, undefined, signal, cache.getQueryData<T>([path])),
     refetchInterval: (q) => {
       const idle = Date.now() - lastActivity
@@ -144,8 +145,12 @@ export function reloadDesk() {
 export const useProfile = () => useLive<Profile>('/desk/profile', 60)
 export const useMetrics = (filters: Record<string, number | string> = {}) =>
   useLive<Snapshot>(query('/desk/overview', filters), 45)
-export const useList = (filters: Record<string, number | string>, seconds = 30, active = true) =>
-  useLive<ListResponse>(active ? query('/desk/cases', filters) : undefined, seconds)
+export const useList = (
+  filters: Record<string, number | string>,
+  seconds = 30,
+  active = true,
+  retain = false,
+) => useLive<ListResponse>(active ? query('/desk/cases', filters) : undefined, seconds, retain)
 export const useDetail = (id?: string) =>
   useLive<Conversation>(id ? '/desk/cases/' + id : undefined, 7)
 export const useChat = (id?: string) => useLive<ChatState>(id ? '/chat/' + id : undefined, 5)

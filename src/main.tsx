@@ -5,6 +5,7 @@ import { Toaster } from 'sonner'
 import { Tooltip } from 'radix-ui'
 import { cache, useLocation } from './api'
 import './styles.css'
+import './frame.css'
 import './workspace.css'
 import './chat.css'
 

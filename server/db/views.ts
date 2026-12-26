@@ -77,6 +77,7 @@ const statuses: Record<string, ReturnType<typeof sql>> = {
     w.conversation=c.id and (${pendingWrite} or (${blockedWrite})))`,
   contacted,
   attention: sql`c.phase='human' and c.owner is null`,
+  silent: sql`c.phase='human' and c.owner is null and c.replied_at is null`,
   active: sql`c.phase in ('active','review','syncing')`,
   open: sql`c.phase not in ('closed','resolved','opted_out')`,
   replies: sql`c.replied_at is not null`,

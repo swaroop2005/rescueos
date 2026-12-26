@@ -90,6 +90,9 @@ export async function operate(
     reply: 'Operator replied',
     resolve: 'Closed by operator',
   }[input.action]
+  // A replayed draft must not touch the case version or add another timeline
+  // event, even if we lost the first response after the database committed.
+  const source = reply ? 'op:' + input.nonce : null
   const result = await ctx.db.one(sql`
  with target as (
    update rescue.conversations c set owner=${release || resolve ? null : a.viewer},private_to=coalesce(private_to,${a.viewer}),
@@ -99,15 +102,25 @@ export async function operate(
    where tenant=${a.tenant} and id=${id} and version=${row.version}
     and (private_to is null or private_to=${a.viewer} or ${a.admin})
     and not exists(select from rescue.opt_outs where tenant=c.tenant and contact=${row.contact})
+    and not exists(select from rescue.messages where tenant=c.tenant and conversation=c.id and source_id=${source})
    returning tenant,id
  ), msg as (
    insert into rescue.messages(tenant,conversation,sender,body,source_id)
-   select tenant,id,${release ? 'agent' : 'operator'},${body},${reply ? 'op:' + input.nonce : null} from target where ${Boolean(body)}
+   select tenant,id,${release ? 'agent' : 'operator'},${body},${source} from target where ${Boolean(body)}
    on conflict do nothing
  )
  insert into rescue.timeline_events(tenant,conversation,label,actor)
  select tenant,id,${label},'Operator' from target returning id`)
-  if (!result) throw new KnownError('REFRESH_CASE', 409)
+  if (result) return
+  if (
+    source &&
+    (await ctx.db.one(sql`
+      select 1 from rescue.messages
+      where tenant=${a.tenant} and conversation=${id} and source_id=${source}
+    `))
+  )
+    return
+  throw new KnownError('REFRESH_CASE', 409)
 }
 
 export async function invite(ctx: Connection, a: Desk, id: string, resume = false) {

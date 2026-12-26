@@ -70,6 +70,8 @@ npm run build
 npx wrangler deploy -c wrangler.local.jsonc --secrets-file "$PRIVATE_APP_JSON"
 ```
 
+Open **Operator → Workspace access → Owner access** to manage policies on the public desk. Enter the operator key only in this password field over HTTPS. Use **Owner → Workspace access → Return to demo access** when finished. Guest judges need no owner credentials.
+
 Preserve the version ID for rollback. Set `RESCUE_URL` to the printed HTTPS origin. The scheduler registers the demo and starts polling. To populate it sooner, an owner may use the bearer-protected `POST /api/admin/intake` with JSON `{"page":1}`, followed by subsequent pages. Respect the shared request window. The regular cursor continues independently. New reports create openings only once. Existing evaluation credentials are never used by this sweep.
 
 ### 4. Verify from outside the machine

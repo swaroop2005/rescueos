@@ -1,7 +1,7 @@
 {
   "name": "rescueos",
   "description": "WhatsApp-style recovery for the Dellivery NDR sandbox",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -26,7 +26,7 @@
     "test:db": "bash scripts/local-db.sh test"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/geist": "^6.0.0",
     "@fontsource-variable/noto-sans-devanagari": "^6.0.0",
     "@fontsource-variable/noto-sans-tamil": "^6.0.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -41,7 +41,6 @@
     "radix-ui": "^1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "recharts": "^3.11.3",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
