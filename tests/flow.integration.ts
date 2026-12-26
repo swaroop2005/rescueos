@@ -425,6 +425,66 @@ it('recovers an accepted booking after verification went offline and the worker 
   ).toEqual({ status: 'verified', attempts: 2 })
 })
 
+it('keeps one approval when a slow return loses its lease and two recovery checks are throttled', async () => {
+  const awb = 'X-LATE-RETURN'
+  const id = await testCase(awb)
+  await turn(ctx, id, guest, 'Please return it to the seller')
+  expect((await load(ctx, id, guest)).snapshot.proposal?.kind).toBe('rto')
+  // Pause the first preflight read, before it can dispatch a return. Only the
+  // disposable database's lease and rate-limit clocks are advanced below.
+  const g = gate()
+  let delayed = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const read = await tms.send(input, init)
+    if (!delayed && String(input).endsWith('/' + awb) && init?.method === 'GET') {
+      delayed = true
+      await g.hold()
+    }
+    return read
+  })
+  const first = turn(ctx, id, guest, 'Yes, correct')
+  await g.entered
+  try {
+    const leased = await other.db.one<{ id: string }>(sql`update rescue.actions
+      set lease_until=now()-interval '1 second' where conversation=${id} and status='sending' returning id`)
+    expect(leased).toBeDefined()
+    const bucket = 'tms:' + tenant
+    await reserve(other.db, bucket, 30, 180000)
+    const retry = async () => {
+      await other.db.rows(
+        sql`update rescue.actions set next_try=now()-interval '1 second' where conversation=${id}`,
+      )
+      expect(await tick(other)).toMatchObject({ recovery: 1 })
+    }
+    await retry()
+    await retry()
+    expect(tms.writes.size).toBe(0)
+    const pending = await info(id)
+    expect(pending.item.phase).toBe('syncing')
+    expect(pending.receipts).toHaveLength(1)
+    expect(pending.receipts[0]).toMatchObject({ status: 'pending', attempts: 3 })
+    expect(
+      await other.db.one(sql`select count(*)::int notices from rescue.messages
+      where conversation=${id} and source_id like 'pending:%'`),
+    ).toEqual({ notices: 1 })
+    await other.db.rows(
+      sql`update rescue.request_windows set blocked_until=now()-interval '1 second' where bucket=${bucket}`,
+    )
+    await retry()
+    expect([...tms.writes]).toEqual([leased!.id])
+  } finally {
+    g.unblock()
+  }
+  expect((await first).messages).toHaveLength(0)
+  expect(tms.calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  expect(tms.shipments.get(awb)?.timeline).toHaveLength(1)
+  const finished = await info(id)
+  expect(finished.item.outcome).toBe('rto')
+  expect(finished.receipts).toHaveLength(1)
+  expect(finished.receipts[0]).toMatchObject({ status: 'verified', attempts: 4 })
+  expect(finished.timeline.filter((e) => e.label === 'Write verified')).toHaveLength(1)
+})
+
 async function http(path: string, init: RequestInit = {}) {
   const { app } = await import('../server/index')
   const finishes: Promise<unknown>[] = []
