@@ -10,12 +10,12 @@
 
 A non-delivery report, or NDR, says an attempt failed. The courier might have met a relative or written down the wrong reason. The 40-person desk calls customers from a spreadsheet and reaches about 35%. Each return costs the brand ₹150–200. First verify what the customer actually wants.
 
-The supplied 2,000 failures include 757 unreachable customers, 462 address issues and 266 refusals. There are 613 missing language preferences. These observations justify an issue-specific opening, a language switch, and an easy route to a person. They cannot tell us which customer deserves a second chance.
+Of 2,000 failures, 757 were unreachable, 462 had address issues and 266 were refusals. With 613 language preferences missing, customers need a language switch and an easy route to a person.
 
 | Choice | Why it fits the pilot |
 |---|---|
 | A web chat and desk | A judge can play both sides with a browser. No real customer receives a message. |
-| Private model service | Local code validates consent, addresses and dates. The model interprets eligible turns before the app checks the proposed change. |
+| Private model service | AI interprets filtered words and writes questions. Code controls consent, dates and addresses. |
 | Polling and receipts | The client reports dropped webhooks and lost replies. Reconciliation matters more than extra channels. |
 | Scope boundary | No real payments, voice calls, predictive scoring or unauthorised cancellation. |
 
@@ -68,11 +68,13 @@ Open [a new rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1
 | “Actually, after lunch” | [The planner](../server/agent/planner.ts) checks the new time and preserves the date. Read the afternoon proposal aloud. |
 | “Yes” | Check permission and date again. [The database](../server/db/conversations.ts) stores one approved operation. Compare the timeline with the receipt. |
 
+## Does the AI write the reply?
+
+“Yes. After the app decides what to ask, [the writer](../mcp/writing.ts) receives the task, language, tone and conversational cue. It can write ‘Would [VISIT] work for you?’ [Local checks](../shared/reply-guard.ts) validate the draft. The app fills in the actual day and time. Open **Timeline** to see new wording, reuse or fallback.”
+
 ## What if the AI is wrong?
 
-“Evening is a suggestion. Someone may work nights. They can correct it before confirming. The model can’t approve the change, read a shipment or contact the courier.”
-
-The [two evaluation endpoints](../server/index.ts) and browser use [the same coordinator](../server/service.ts). STOP, sensitive fields and explicit approvals stay local. If both providers fail, local logic can still handle common messages or ask for clarification. [Compare the same examples with and without a model](verification.md#version-13-dialogue-checks).
+“Someone may work nights. Evening is only a proposal. They can correct it. The model can’t approve a change or contact the courier.” Both [judge routes](../server/index.ts) and chat share [one coordinator](../server/service.ts). STOP and approval stay local. If inference fails, the app can clarify or use a prepared reply.
 
 <!-- page -->
 
@@ -115,7 +117,7 @@ Open **Overview → Pilot scorecard**. Separate inherited backlog from new failu
 
 ## Give an honest answer about accuracy and cost
 
-The 300 supplied rows cover 130 distinct turn sequences and informed development. All passed a replay with simulated TMS and a fixed Monday. One of 154 hosted interpretation requests was unavailable. Local logic handled it. A polite refusal, correct STOP or handoff can pass without a rescue. On 68 harder examples, the engine matched 19 locally and 68 with model help after fixes. These are development checks.
+The 300 supplied cases contain 130 distinct conversations and informed development. Both [replays](verification.md#version-14-reply-checks) matched all expected outcomes with a fixed Monday and simulated TMS. Some replies used checked wording again or fell back to local text. A correct STOP or handoff also passes. On 68 harder examples, 19 passed locally and 68 with model help after fixes. We still need unseen customers to assess quality.
 
 Pilot spend was ₹0. Agent Lab estimates token costs per verified positive shipment. Actual costs need final scans, messaging and labour. A booking proves no freight saving.
 

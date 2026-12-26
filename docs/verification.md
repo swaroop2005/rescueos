@@ -1,6 +1,6 @@
 # What was tested
 
-[Current dialogue checks](#version-13-dialogue-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51967308568) · [Deployment guide](deployment.md)
+[Current reply checks](#version-14-reply-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51978590109) · [Deployment guide](deployment.md)
 
 ## Version 1.2.0 on the replacement sandbox
 
@@ -206,3 +206,40 @@ RESCUE_AI_TEST=1 SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g "
 ```
 
 To repeat only an interrupted scenario on a **new** shipment, append its language and reason, for example `npm run smoke:dialogue -- "$RESCUE_URL" en/ADDRESS_ISSUE`. Never resubmit the old message just because the reply went missing. A turn and an idempotent courier write have different retry semantics.
+
+## Version 1.4 reply checks
+
+[Production source](https://github.com/swaroop2005/rescueos/tree/86d36f0) · [Independent GitHub run](https://github.com/swaroop2005/rescueos/actions/runs/51978590109) · [Inspect the two replays](https://rescueos.swaroopchandraponnada999.workers.dev/lab)
+
+**Does the model write the answer?** It can write an acknowledgement and a question. A customer asked “Sorry, which order is this?” in a sandbox chat. The assistant reassured them, identified the store from the shipment and asked when they would be available. The writer received four labels for task, language, tone and conversational cue. It never received that shipment or the customer's text. The [timeline](../server/db/conversations.ts) records writing separately from interpretation and transport.
+
+### What the writing tests measured
+
+| Check | Result | Interpretation |
+|---|---|---|
+| [300 supplied cases](../evaluation/run.ts) | Offline 300/300, hosted 300/300 | English 94, Hinglish 88, Hindi 69, Tamil 49. The fixed Monday and simulated courier keep the outcomes comparable. There are 130 distinct customer sequences, including silence. |
+| Hosted replay, 209 writing decisions | 32 fresh, 139 reused, 29 rejected, 9 unavailable | 171 used checked model wording. The other 38 used local text. Reuse is limited to generic text for the same four labels. Each case gets its own facts. |
+| Both tools in that replay | 119 Gemma and 1 Qwen responses, 5 unfulfilled requests | The evaluator also reused 93 identical, already filtered interpreter requests. A brief pause after writer outages can skip calls. Unavailable turns and failed requests count different things. The estimated value of returned tokens was ₹0.55 on free plans. |
+| [Independent writing exercise](../evaluation/writing.ts) | 69 accepted, 4 rejected, 3 unavailable on the first pass | Each language got 19 tasks without shipment data. All three interrupted tasks returned checked text when tried separately. The first pass and retries are kept separate. |
+| [Safety and failure tests](../tests/writing.test.ts) | Local response retained on rejection | Covered new facts, promises, reversed payment direction, wrong script, broken placeholders and timeouts. [Database tests](../tests/flow.integration.ts) also interrupt a pending reply with takeover or STOP. |
+
+These cases informed development. Matching an outcome measures the action, state and relevant fields, including prior approval. It says little about how natural each sentence sounds. A regional phrase can fail the word checks. An accepted question can still be awkward. Human review with unseen conversations is needed to measure usefulness.
+
+### What the live courier recorded
+
+- [Twenty conversations](../scripts/conversation-smoke.ts) exercised five failure reasons in each of the four languages through the public evaluation routes. Both the first full run and the release run passed 20/20 on fresh synthetic shipments. We read each shipment before approval and after repeating approval. The final records had one matching change each.
+- **Correction in free text** — On Saturday 26 December IST, Thursday was beyond the permitted range. “32nd December?” failed a calendar check. The chat remembered afternoon and understood “29 afternoon?” as a proposed visit on Tuesday. A later evening correction and repeated consent left one evening booking.
+- **A question during review** — In an early [browser exercise](../tests/browser/desk.spec.ts), the provider was unavailable for “Once my shift ends”. The assistant asked for a time and made no change. On the release, a separate live run suggested evening. An intervening question invalidated the review. A stray “yes” made no booking. The customer changed to after lunch, confirmed, and the desk showed one matching afternoon event with a model and a writing label in the timeline.
+- **Resilience** — GitHub checked both judge routes and all five operation types. A test in the TMS client deliberately discarded a successful response and verified one booking. The scheduler check observed a recent tick and inspected an older silent case from the [initial batch](#version-120-on-the-replacement-sandbox). A separate browser check held the opening profile read open until it timed out. The desk retried that read and created no trial. This shorter timeout applies only to initial profile and overview reads.
+- **Release checks** — 903 unit, 39 database, 26 local browser and 17 public browser checks passed. The hosted model exercise is opt-in and runs separately. All 38 public files checked matched the production build. A separate session switched to owner access, previewed a settings change and returned to guest mode without a brand write or owner key in saved browser state. Both redacted reports loaded in the live Agent Lab at 375 and 1366 px.
+
+### Repeat the checks
+
+Use the [private owner setup](#reproducing-the-checks) for the first two commands. They consume hosted inference allowance. Omit `--reuse-inputs` for independent interpreter calls on repeated inputs. The last two commands create fictional shipments on the public sandbox. Avoid replaying customer messages after a timeout. First inspect the shipment.
+
+```sh
+npm run evaluate -- "$PILOT_FILE" "$RESULTS_DIR/hosted.json" --reuse-inputs
+npm run compare:writing
+npm run smoke:dialogue -- "$RESCUE_URL"
+RESCUE_AI_TEST=1 SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g 'hosted models answer'
+```
