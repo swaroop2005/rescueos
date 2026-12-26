@@ -511,7 +511,7 @@
   z-index: 4;
   box-shadow: var(--shadow-lg);
   pointer-events: none;
-  animation: appear 0.12s;
+  animation: pop 0.12s var(--ease);
 }
 .bar-detail span {
   display: flex;

@@ -25,7 +25,7 @@
 }
 .more-toolbar {
   margin: -6px 0 18px;
-  animation: appear 0.15s;
+  animation: pop 0.15s var(--ease);
 }
 .more-toolbar .picker {
   min-width: 144px;

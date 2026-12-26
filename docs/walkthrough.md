@@ -29,12 +29,12 @@ Existing NDR products already automate outreach. Show how an operator can challe
 
 **03–08 min · Live chat, correction and takeover**
 
-Use synthetic details. Keep this page open beside [the live workspace](https://rescueos.swaroopchandraponnada999.workers.dev). Guest mode is enough.
+Open [the live workspace](https://rescueos.swaroopchandraponnada999.workers.dev) in guest mode. Use fictional details. **Operator → Demo guide** has the steps.
 
 ## 1. Book the corrected visit
 
 1. Choose **Try a rescue → Unreachable → Hinglish → Open customer chat**. Read the brand and masked tracking reference.
-2. Choose **Slot chunein**. Pick an available day and a morning slot. Submit it for review. Pause here. No TMS booking should exist yet.
+2. Choose **Slot chunein**. Pick a day, choose morning, then **Chat mein check karein**. Pause here. No TMS booking should exist yet.
 3. Type **Nahi, shaam ko**. Check that the date stays the same and the assistant changes the slot to evening. For a language switch, select **हिंदी**. Check the current proposal before confirming it.
 4. Confirm the revised proposal. Return using **Back to desk**. Open **View evidence**, then **Timeline**. Point to the correction, customer approval, event count and operation ID. The last two identify what was sent and what the TMS returned.
 

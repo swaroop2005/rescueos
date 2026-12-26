@@ -537,8 +537,16 @@ test.describe('Synthetic sandbox writes', () => {
     browser,
   }) => {
     await trial(page)
+    // A fade-in can make the first frame of a usable date picker unreadable.
+    const pause = await page.addStyleTag({
+      content: '.chat-edit { animation-play-state: paused !important }',
+    })
     await btn(page, 'Reschedule').click()
+    await expect(page.locator('.chat-edit')).toHaveCSS('opacity', '1')
     await accessibility(page)
+    await pause.evaluate((el) => {
+      el.parentNode?.removeChild(el)
+    })
     const dates = page.locator('.chat-edit .choices').first().getByRole('button')
     await dates.last().click()
     await btn(page, 'morning').click()

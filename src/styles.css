@@ -185,14 +185,13 @@ h3 {
     opacity: 1;
   }
 }
+/* Text keeps its full contrast on the first frame. Only the backdrop fades. */
 @keyframes pop {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    transform: var(--entrance, translateY(4px));
   }
   to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: translate(0, 0);
   }
 }
 @keyframes shimmer {
@@ -354,7 +353,7 @@ h3 {
 }
 .picker-menu[data-state='open'],
 .drop-menu[data-state='open'] {
-  animation: appear 0.12s var(--ease);
+  animation: pop 0.12s var(--ease);
 }
 .picker-item,
 .drop-item {
@@ -395,7 +394,7 @@ h3 {
   box-shadow: var(--shadow);
   border-radius: 6px;
   z-index: 200;
-  animation: appear 0.13s ease-in;
+  animation: pop 0.12s var(--ease);
 }
 .tip svg {
   fill: var(--ink);
@@ -440,7 +439,7 @@ h3 {
   outline: none;
 }
 .modal[data-state='open'] {
-  animation: pop 0.17s ease-out;
+  animation: pop 0.17s var(--ease);
 }
 .modal-head {
   display: flex;
@@ -467,6 +466,7 @@ h3 {
   padding: 20px 23px 24px;
 }
 .side-modal {
+  --entrance: translateX(12px);
   top: 0;
   right: 0;
   left: auto;
@@ -816,10 +816,11 @@ textarea::placeholder {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *:not(.spin),
+  *,
   *:before,
   *:after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }

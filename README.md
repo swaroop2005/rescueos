@@ -18,7 +18,7 @@ RescueOS is a solo Forward Deployed Engineer pilot for the Dellivery sandbox. A 
 ## Try it in two minutes
 
 1. Open **Try a rescue**, choose **Unreachable** and **Hinglish**, then **Open customer chat**. No signup, API key or local model is needed. Use fictional details only.
-2. Select **Slot chunein** and pick an available morning. In the chat, type **Nahi, shaam ko** before confirming. Check that the day stays fixed and the slot changes to evening. Live dates use India time, today through day three, excluding Sundays.
+2. Select **Slot chunein**, pick an available morning and click **Chat mein check karein**. In the chat, type **Nahi, shaam ko** before confirming. Check that the day stays fixed and the slot changes to evening. Live dates use India time, today through day three, excluding Sundays.
 3. Confirm once. Use **Back to desk → View evidence** to check the approved proposal, TMS event count, operation ID and timing. Open **Timeline** to see the order of events.
 4. Start a second case. Use **Open in new tab**, return to the desk and **Take over**. Send an operator reply and watch the customer tab. Hand control back, then send **STOP**.
 5. Try **Address issue** with the fictional address form and PIN `999999`. Correct just the PIN to `600020` and review before confirming. Hindi and Tamil use native script.
