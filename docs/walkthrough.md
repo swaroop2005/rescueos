@@ -48,7 +48,7 @@ Start another trial. Use **Open in new tab** and return to the desk. Choose **Ta
 
 Choose **Address issue → தமிழ்**. Use the form with the fictional line “Flat 3B, Fiction Street”, landmark “Library”, city “Chennai” and PIN **999999**. Submit for review. Send **600020** to replace the rejected PIN. Show the corrected review before authorising it.
 
-If the transport system is slow, leave the active confirmation alone. Open a previously verified receipt to explain the check and return to the live case afterward.
+If a change is pending, leave the original operation alone. Show **Unverified writes** in the inbox, compare the [recorded booking](verification.md#a-live-receipt) and return to the live case.
 
 <!-- page -->
 

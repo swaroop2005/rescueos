@@ -158,7 +158,8 @@ test('shows a verified read separately from delayed writes and opens the review 
 }) => {
   // Simulate the failure counters only. Keep the actual inbox and permission checks.
   await page.route('**/api/desk/profile', async (route) => {
-    const response = await route.fetch()
+    // A Firefox request can advertise zstd, which a Node test process may not decode.
+    const response = await route.fetch({ headers: { 'Accept-Encoding': 'identity' } })
     const profile = await response.json()
     await route.fulfill({
       response,

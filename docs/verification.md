@@ -4,18 +4,42 @@
 
 ## Release checks
 
+The original [v1.0.0 run](https://github.com/swaroop2005/rescueos/actions/runs/51847105818) exercised the public hooks and all five write routes. The [updated Worker at df59b81](https://github.com/swaroop2005/rescueos/tree/df59b81) adds a queue for unverified writes and protects an approved action when another “yes” arrives during reconciliation. The [build and database run](https://github.com/swaroop2005/rescueos/actions/runs/51870660086) for this change passed 521 unit tests and 31 PostgreSQL tests with live traffic disabled.
+
+Five checks against the deployed UI passed in Chromium, Firefox and WebKit. The UI test for the write alert injects only the counters, then opens the actual queue. An additional live trial during the outage below verified the counters with a real pending action. Each of Firefox and WebKit also passed 13 local HTTPS tests on the 100-shipment rehearsal, including ten simulated write scenarios. These are browser engines running on Linux. Physical phones were outside this test.
+
+### A live receipt
+
+At 02:25 IST on 26 December, a [synthetic browser test](https://github.com/swaroop2005/rescueos/blob/176bcf5/tests/browser/desk.spec.ts#L194-L226) changed a 29 December morning slot to evening with “Nahi, shaam ko”. The customer switched to Hindi and approved with “हाँ, सही है”. The original receipt links one approval, one operation and one matching TMS event. A separate shipment read at 06:00 matched the date, evening slot and timestamp.
+
+| Time in IST | Evidence |
+|---|---|
+| 02:25:51.131 | Morning proposal corrected to evening on the same date |
+| 02:25:52.893 | Approval recorded |
+| 02:25:52.993 | Write requested |
+| 02:25:53.540 | Sandbox recorded `REATTEMPT_SCHEDULED` |
+| 02:25:53.764 | Receipt verified and success recorded |
+
+### When the sandbox returned 500
+
+At 05:40 IST a [post-idle run](https://github.com/swaroop2005/rescueos/actions/runs/51868886357) failed before starting a conversation. Independent calls reproduced HTTP 500 on the sandbox’s tenant and NDR creation endpoints. Existing shipment reads still worked. A seeded evaluator case remained unverified for five cycles, then went to the desk. The shipment timeline still contained only the initial delivery failure. There was one pending message and one handoff. The unverified action earned no recovery credit.
+
+The new [fixture helper](../scripts/sandbox-fixture.ts) retries test setup on 429 or 5xx with backoff, a bounded wait and the same idempotency key. A failed call to an evaluator endpoint fails the smoke test immediately. The workflow runs browser and scheduler checks before tenant creation to retain their evidence during outages.
+
+### Original release coverage
+
 These checks were run on 26 December 2026 IST. The [cloud run at 176bcf5](https://github.com/swaroop2005/rescueos/actions/runs/51846704449) installed from the lockfile, built the application, checked the repository index, ran the unit and disposable database suites, tested the public deployment and verified the real scheduler from a standard GitHub-hosted runner.
 
 | Evidence | What it covers | Limit |
 |---|---|---|
 | 516 unit tests | IST dates and native month names, reversals, consent, claims of prior payment, language changes, complex addresses, sensitive input, model contracts and the TMS client | Deterministic clock and scripted faults. Includes 108 variation tests. |
 | 29 PostgreSQL tests | Schema and grants, one active case, multiple reports per AWB, simultaneous starts, two tenants, duplicate confirmations, takeover during inference, competing STOPs, credential expiry, shared rate limit, timer edits, reminder races and recovery after a simulated process loss | Actual local PostgreSQL with a simulated TMS |
-| 14 Playwright tests against the deployment | Desktop and phone, lazy-loading recovery, filtered lists, guest restrictions, recorded traces, two-tab takeover, English return, a contested report, a revised booking, Hindi payment, Tamil address and STOP during a delayed request | Chromium. The cloud workflow runs four checks with no browser writes. Ten more use individual sandbox cases. |
+| 14 Playwright tests against the deployment | Desktop and phone, lazy-loading recovery, filtered lists, guest restrictions, recorded traces, two-tab takeover, English return, a contested report, a revised booking, Hindi payment, Tamil address and STOP during a delayed request | Chromium. The original cloud workflow ran four checks without creating trials. Ten more use individual sandbox cases. |
 | Live evaluator smoke | Both exact endpoints, fresh credentials, repeated start, one corrected booking, all five write routes, no premature mutation, denied cross-tenant access | Separate synthetic sandbox tenants |
 | Lost-success injection | The actual TMS client discards a successful HTTP response, re-reads the live AWB and counts a single booking | The failure is deliberate. The independent smoke script injects it at the client boundary. |
 | Live scheduler | The hosted check found an opening, exactly one reminder and a desk handoff without a write | The 2,000-case burst delayed some jobs. The checked example reached the reminder at +57 minutes and the desk at +89 minutes. |
 
-An isolated evaluator case on the live deployment reached the reminder at **+30.9 minutes** and the desk at **+60.9 minutes**, with no write. The initial 2,000-row import is a burst of historical reports. Only 60 due chats are handled per minute, and evaluator traffic has priority. Timing can vary with load and service availability.
+Isolated evaluator cases on the live deployment reached the reminder at **+30.9** and **+30.4 minutes** and the desk at **+60.9** and **+60.4 minutes**, with no writes. A parallel STOP case received one acknowledgement and no reminder. A new shipment for an already opted-out contact received no opening. The initial 2,000-row import is a burst of historical reports. Only 60 due chats are handled per minute, and evaluator traffic has priority. Timing can vary with load and service availability.
 
 The [database suite](../tests/flow.integration.ts) also replays a 2,000-event fixture across 40 pages and two clients. It advances the local quota clock between simulated minutes. A complete last page, one new report and repeated scans produce exactly 2,001 openings. Other cases verify that an authenticated opt-out still works under a chat throttle and that a delayed opt-out write reuses its operation ID.
 
