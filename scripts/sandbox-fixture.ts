@@ -1,4 +1,4 @@
-import { origin, retryAfter } from '../server/tms/client'
+import { checkedOrigin, origin, retryAfter, type TmsOrigin } from '../server/tms/client'
 
 // The live app coordinates reservations in PostgreSQL. A standalone verifier
 // has no database. Preserve the sandbox's Retry-After deadline across reads
@@ -27,9 +27,10 @@ type Setup =
 // The sandbox can return 500 before we have a shipment to test. Keep setup
 // retries separate so an evaluator error or a bad business action fails CI.
 export async function fixture(
-  setup: Setup,
+  setup: Setup & { origin?: TmsOrigin },
   wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 ) {
+  const host = checkedOrigin(setup.origin ?? origin)
   const headers = {
     'Content-Type': 'application/json',
     'User-Agent': 'RescueOS independent smoke / 1.0',
@@ -39,7 +40,7 @@ export async function fixture(
   const body = JSON.stringify(setup.data)
   let budget = 62000
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(origin + '/v1/sandbox/' + setup.path, {
+    const response = await fetch(host + '/v1/sandbox/' + setup.path, {
       method: 'POST',
       headers,
       body,

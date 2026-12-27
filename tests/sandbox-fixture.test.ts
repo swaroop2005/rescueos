@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fixture, standaloneReserve } from '../scripts/sandbox-fixture'
-import { origin } from '../server/tms/client'
+import { origin, portalOrigin } from '../server/tms/client'
 
 const ndr = {
   path: 'ndr',
@@ -52,6 +52,16 @@ describe('isolated smoke test setup', () => {
     expect(wait.mock.calls[1]![0]).toBeGreaterThan(wait.mock.calls[0]![0])
     expect(log).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/private|fake|Test recipient|TEST123/)
+  })
+  it('can issue a fixture on the portal and disallows user-defined hosts', async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ awb: 'TEST123' }))
+    vi.stubGlobal('fetch', send)
+    await expect(fixture({ ...ndr, origin: portalOrigin }, noWait)).resolves.toBe('TEST123')
+    expect(send.mock.calls[0]?.[0]).toBe(portalOrigin + '/v1/sandbox/ndr')
+    await expect(
+      fixture({ ...ndr, origin: 'https://elsewhere.invalid' as never }, noWait),
+    ).rejects.toThrow('INVALID_SANDBOX')
+    expect(send).toHaveBeenCalledTimes(1)
   })
   it('respects Retry-After and sends no bearer when creating a tenant', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})

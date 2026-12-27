@@ -3,7 +3,8 @@ import { policyFor } from '../agent/policy'
 import type { CaseInfo } from '../agent/copy'
 import type { State } from '../agent/engine'
 import { sql } from './client'
-import { origin } from '../tms/client'
+import type { TmsOrigin } from '../tms/client'
+import { activeTransport, tenantId } from './sandbox'
 import { client } from '../tms/limit'
 import { trialKey, trialShipment } from '../tms/trial'
 import { scope, type Connection } from './intake'
@@ -38,6 +39,7 @@ export type CaseRow = {
   brand: string
   city: string
   kind: 'eval' | 'demo' | 'trial'
+  tms_origin: TmsOrigin
   trial_shipment: string | null
   credential: string | null
   lang: State['lang']
@@ -66,14 +68,14 @@ export const manualOnly = sql`(
 export async function load(ctx: Connection, id: string, access: Access): Promise<Loaded> {
   const criteria =
     access.kind === 'eval'
-      ? sql`t.kind='eval' and t.expires_at>now()`
+      ? sql`t.kind='eval'`
       : access.kind === 'trial'
         ? ownsTrial(access.viewer)
         : sql`t.kind='demo' and t.id=${access.tenant}`
   const row = await ctx.db
     .one<CaseRow>(sql`select c.tenant,c.id,c.awb,c.lang,c.state,c.phase,c.version,c.outcome,
   c.owner,c.private_to,c.processing,c.lease_until>now() as leased, e.reason,e.remark,s.brand,s.city,
-  s.contact,t.kind,t.credential,t.trial_shipment,b.policy,o.contact is not null as suppressed,
+  s.contact,t.kind,t.tms_origin,t.credential,t.trial_shipment,b.policy,o.contact is not null as suppressed,
   ${manualOnly} as "manualOnly",
   exists(select from rescue.conversations n where n.tenant=c.tenant and n.awb=c.awb and n.opened_at>c.opened_at) as superseded
   from rescue.conversations c join rescue.tenants t on t.id=c.tenant
@@ -81,7 +83,7 @@ export async function load(ctx: Connection, id: string, access: Access): Promise
   join rescue.ndr_events e on e.tenant=c.tenant and e.external_id=c.ndr
   left join rescue.brand_policies b on b.tenant=c.tenant and b.brand=s.brand
   left join rescue.opt_outs o on o.tenant=c.tenant and o.contact=s.contact
-  where c.id=${id} and t.tms_origin=${origin} and ${criteria}`)
+  where c.id=${id} and ${activeTransport} and ${criteria}`)
   if (
     !row ||
     (access.kind === 'demo' && !access.admin && row.private_to && row.private_to !== access.viewer)
@@ -108,5 +110,8 @@ export async function transportFor(ctx: Connection, session: Loaded, background 
     return client(ctx.db, session.tenant, ctx.env.DEMO_TMS_KEY, background)
   if (!session.credential) throw new KnownError('EXPIRED', 410)
   const key = await ctx.vault.open<string>(session.tenant, session.credential)
-  return client(ctx.db, session.tenant, key, background)
+  // A changed origin cannot redirect a stored key or replay an approval.
+  if ((await tenantId(ctx.vault, key, session.tms_origin)) !== session.tenant)
+    throw new KnownError('SANDBOX_MISMATCH', 409)
+  return client(ctx.db, session.tenant, key, background, session.tms_origin)
 }

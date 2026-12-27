@@ -1,10 +1,13 @@
 // Manual, synthetic-only end-to-end check. Never use a real customer key here.
 import { strict as assert } from 'node:assert'
-import { TmsClient } from '../server/tms/client'
+import { origin, portalOrigin, TmsClient } from '../server/tms/client'
 import { fixture, standaloneReserve } from './sandbox-fixture'
 import { allowedDate, businessDate, displayDate } from '../server/agent/time'
 import type { Ndr, Shipment } from '../server/tms/types'
 
+// Select where to issue the key and verify the write. The public judge
+// request deliberately sends no origin hint.
+const sandbox = process.argv.includes('--portal') ? portalOrigin : origin
 const url = process.argv[2] ?? ''
 if (!url || !(new URL(url).protocol === 'https:' || new URL(url).hostname === 'localhost'))
   throw new Error('Pass a live HTTPS origin')
@@ -29,6 +32,7 @@ const createCase = (
   reason: Ndr['reason_code'] = 'CUSTOMER_NOT_REACHABLE',
 ) =>
   fixture({
+    origin: sandbox,
     path: 'ndr',
     key,
     data: { reason_code: reason, language, customer_name: 'Test recipient' },
@@ -37,8 +41,12 @@ type Turn = { messages: { text: string }[] }
 // All cases use fictional data. Sandbox-created shipments can share a phone
 // within a tenant, so run STOP last, then check the response to another turn.
 async function otherOutcomes(base: string) {
-  const key = await fixture({ path: 'tenants', data: { name: 'RescueOS multilingual smoke' } })
-  const tms = new TmsClient(key, { reserve: standaloneReserve() })
+  const key = await fixture({
+    origin: sandbox,
+    path: 'tenants',
+    data: { name: 'RescueOS multilingual smoke' },
+  })
+  const tms = new TmsClient(key, { origin: sandbox, reserve: standaloneReserve() })
   async function open(language: string, reason: Ndr['reason_code'], script: RegExp) {
     const awb = await createCase(key, language, reason)
     const r = await json<Turn & { conversation_id: string }>(base, { awb, tms_api_key: key })
@@ -108,9 +116,14 @@ async function otherOutcomes(base: string) {
   )
 }
 async function main() {
+  console.log('Synthetic shipments from', sandbox)
   const root = await fetch(url, { headers, signal: AbortSignal.timeout(10000) })
   assert(root.ok && root.headers.get('Content-Type')?.includes('text/html'), 'UI unavailable')
-  const api_key = await fixture({ path: 'tenants', data: { name: 'RescueOS external smoke' } })
+  const api_key = await fixture({
+    origin: sandbox,
+    path: 'tenants',
+    data: { name: 'RescueOS external smoke' },
+  })
   const awb = await createCase(api_key, 'hinglish')
   const base = new URL('/api/eval/conversations', url).href
   const start = () => json<Turn & { conversation_id: string }>(base, { awb, tms_api_key: api_key })
@@ -144,7 +157,7 @@ async function main() {
   const correction = await reply('Nahi, shaam ko')
   assert(correction.messages[0]?.text.includes('shaam'), 'Correction')
   const reserve = standaloneReserve()
-  const tms = new TmsClient(api_key, { reserve })
+  const tms = new TmsClient(api_key, { origin: sandbox, reserve })
   assert(!(await tms.shipment(awb)).next_attempt, 'Premature write')
   const accepted = await reply('Haan sahi hai')
   assert(accepted.messages[0]?.text.includes('shaam'), 'Missing confirmation')
@@ -166,6 +179,7 @@ async function main() {
   let dropped = false,
     writes = 0
   const lossy = new TmsClient(api_key, {
+    origin: sandbox,
     reserve,
     send: async (path, init) => {
       const response = await fetch(path, init)

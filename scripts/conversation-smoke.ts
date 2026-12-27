@@ -2,9 +2,16 @@
 // courier record directly to check what changed.
 import { strict as assert } from 'node:assert'
 import { scenarios, type Scenario } from '../evaluation/scenarios'
-import { TmsClient, TmsError, type Reserve } from '../server/tms/client'
+import {
+  origin as replacement,
+  portalOrigin,
+  TmsClient,
+  TmsError,
+  type Reserve,
+} from '../server/tms/client'
 import { fixture, standaloneReserve } from './sandbox-fixture'
 
+const sandbox = process.argv.includes('--portal') ? portalOrigin : replacement
 const origin = new URL(process.argv[2] ?? '')
 if (origin.protocol !== 'https:' || origin.username || origin.password)
   throw Error('Pass your HTTPS deployment origin')
@@ -29,11 +36,12 @@ const events = {
 async function check(test: Scenario, key: string, reserve: Reserve, stage: (name: string) => void) {
   stage('create shipment')
   const awb = await fixture({
+    origin: sandbox,
     path: 'ndr',
     key,
     data: { reason_code: test.reason, language: test.lang, customer_name: 'Test recipient' },
   })
-  const tms = new TmsClient(key, { reserve })
+  const tms = new TmsClient(key, { origin: sandbox, reserve })
   stage('open conversation')
   const first = await post('', { awb, tms_api_key: key })
   assert(first.conversation_id && first.messages[0]?.text.includes('STOP'), 'Missing opening')
@@ -90,7 +98,8 @@ async function check(test: Scenario, key: string, reserve: Reserve, stage: (name
 }
 async function main() {
   // An interrupted check gets a fresh fixture. Never replay a possibly delivered message.
-  const selected = new Set(process.argv.slice(3))
+  console.log('Synthetic shipments from', sandbox)
+  const selected = new Set(process.argv.slice(3).filter((arg) => arg !== '--portal'))
   const list = scenarios(Date.now()).filter(
     (t) => !selected.size || selected.has(t.lang + '/' + t.reason),
   )
@@ -110,6 +119,7 @@ async function main() {
       language = test.lang
       reserve = standaloneReserve()
       key = await fixture({
+        origin: sandbox,
         path: 'tenants',
         data: { name: 'RescueOS conversation rehearsal ' + test.lang },
       })

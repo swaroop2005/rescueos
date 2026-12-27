@@ -17,7 +17,7 @@ const noWait = async () => {}
 const reserve = async () => 0
 
 describe('verification and replay', () => {
-  it('sends the credential only to the replacement sandbox in the signed-in brief', async () => {
+  it('keeps the desk client on the replacement sandbox by default', async () => {
     const send = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(base))
     const client = new TmsClient('fake-demo-key', {
       send: send as unknown as typeof fetch,
@@ -31,6 +31,21 @@ describe('verification and replay', () => {
         headers: expect.objectContaining({ Authorization: 'Bearer fake-demo-key' }),
       }),
     )
+  })
+  it('rejects untrusted or malformed destinations before sending a credential', () => {
+    const send = vi.fn()
+    for (const bad of [
+      'http://d2fx6o52qv8n2b.cloudfront.net',
+      'https://elsewhere.invalid',
+      'https://d2fx6o52qv8n2b.cloudfront.net.invalid',
+      '',
+      null,
+    ]) {
+      expect(() => new TmsClient('fake', { reserve, send, origin: bad as never })).toThrow(
+        'INVALID_SANDBOX',
+      )
+    }
+    expect(send).not.toHaveBeenCalled()
   })
   it('recovers an accepted booking after the network drops the reply', async () => {
     const calls: string[] = []

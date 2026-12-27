@@ -103,9 +103,13 @@ const startSchema = z.object({
 const turnSchema = z.object({ text: z.string().trim().min(1).max(1600) })
 app.post('/api/eval/conversations', async (c) => {
   const input = startSchema.parse(await c.req.json())
+  const sandbox = z
+    .enum(['replacement', 'portal'])
+    .optional()
+    .parse(c.req.header('X-RescueOS-Sandbox'))
   const vault = new Vault(c.env.ENCRYPTION_KEY)
   const response = await withDb(c.env, c.executionCtx, (db) =>
-    startEvaluation({ env: c.env, db, vault }, input.tms_api_key, input.awb),
+    startEvaluation({ env: c.env, db, vault }, input.tms_api_key, input.awb, sandbox),
   )
   return c.json(response)
 })

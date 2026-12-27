@@ -4,14 +4,14 @@ on:
     inputs:
       live:
         type: boolean
-        description: Check the public sandbox and both evaluation routes
+        description: Check both official sandboxes and the public judge routes
         default: true
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     env:
       RESCUE_URL: https://rescueos.swaroopchandraponnada999.workers.dev
     steps:
@@ -50,6 +50,9 @@ jobs:
         run: npm run e2e -- -g 'private brand test'
       # Keep the upstream sandbox check separate and mandatory. Service outages
       # should leave useful browser and scheduler evidence in the same job.
-      - name: Fresh tenant and lost-response smoke
+      - name: Replacement sandbox with fresh keys and a lost response
         if: inputs.live
         run: npm run smoke -- "$RESCUE_URL" --all
+      - name: Portal sandbox through the same judge endpoints
+        if: inputs.live
+        run: npm run smoke -- "$RESCUE_URL" --all --portal

@@ -47,9 +47,9 @@ Copy `wrangler.jsonc` to `wrangler.local.jsonc` and replace `YOUR_HYPERDRIVE_ID`
 
 ### Transport host change on 26 December
 
-The [signed-in problem statement](https://indiaaiopen.acciojob.com/aiopen/) now lists the [replacement sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/). The ZIP still names the former host. Use a new key for this server. Never send an old key or a pending approval from the previous server to a replacement.
+The [replacement sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/) and [portal sandbox](https://d2fx6o52qv8n2b.cloudfront.net/) have separate accounts. Use two replacement keys for the live desk and private brand tests. The [judge endpoints](../README.md#judge-contract) also accept portal credentials. Automatic detection can check a portal key on both servers. For a single destination, set the optional start header described there.
 
-Apply migration 004 before the Worker change. It leaves historical tenants unlabelled and allows one demo per transport origin. The app derives each new tenant ID from the origin and key. Chat access, intake, reminders, retries and report imports are scoped to the current origin. The host is pinned in [the client](../server/tms/client.ts). Requests cannot select an arbitrary server.
+Apply migration 004 before the Worker change. It leaves historical tenants unlabelled and allows one demo per transport origin. The app derives each new tenant ID from the origin and key. [Judge routing](architecture.md#which-sandbox-owns-the-shipment) uses the existing origin column. An upgrade from 1.5.0 needs no new secrets or migration. A saved case always uses its own origin for reads, writes and recovery. Unlabelled records remain inactive. Requests cannot select an arbitrary server.
 
 Deploy the new origin and its fresh `DEMO_TMS_KEY` together using the secrets file in step 3. Keep the existing encryption and owner keys. In a fresh browser, confirm that the desk contains a report from the new demo tenant and the last transport check advances. The readiness probe tests database access and a judge smoke run uses separate credentials. Neither verifies the demo key.
 
@@ -96,6 +96,7 @@ Preserve the version ID for rollback. Set `RESCUE_URL` to the printed HTTPS orig
 ```sh
 curl --fail --silent --show-error "$RESCUE_URL/api/health"
 npm run smoke -- "$RESCUE_URL" --all
+npm run smoke -- "$RESCUE_URL" --all --portal
 npx playwright install chromium --only-shell
 RESCUE_URL="$RESCUE_URL" npm run e2e
 SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g 'private brand test'
@@ -104,7 +105,7 @@ npm run verify:scheduler -- "$RESCUE_URL"
 
 The smoke script creates disposable tenants. The browser suite expects a populated workspace with imported reports. The scheduler check needs an unclaimed case that has already passed through one reminder and a desk handoff. Follow the [report import steps](verification.md) before running these last two checks on a fresh site.
 
-The manual [GitHub workflow](../.github/workflows/verify.yml) always builds and tests the database and browser locally, including synthetic writes to a disposable simulator. Selecting `live` adds public site checks, private brand tests in separate browser sessions, the cloud scheduler and a fresh evaluation tenant. A fork should replace the workflow's `RESCUE_URL` first. It uses a standard [GitHub-hosted runner for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and needs no deployment credentials. It neither deploys nor submits the entry.
+The manual [GitHub workflow](../.github/workflows/verify.yml) always builds and tests the database and browser locally, including synthetic writes to a disposable simulator. Selecting `live` adds public site checks, private brand tests in separate browser sessions, the cloud scheduler and fresh evaluation tenants on both official sandboxes. A fork should replace the workflow's `RESCUE_URL` first. It uses a standard [GitHub-hosted runner for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and needs no deployment credentials. It neither deploys nor submits the entry.
 
 ## Capacity and recovery
 

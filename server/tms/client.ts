@@ -2,7 +2,17 @@ import type { Action, Reason } from '../../shared/domain'
 import type { Lang } from '../../shared/language'
 import type { Evidence, Ndr, Page, Shipment } from './types'
 
+// The desk and brand tests use the replacement. Only a judge conversation
+// can select the other address published by the competition.
 export const origin = 'https://em6eedf3kv.ap-south-1.awsapprunner.com'
+export const portalOrigin = 'https://d2fx6o52qv8n2b.cloudfront.net'
+export type TmsOrigin = typeof origin | typeof portalOrigin
+
+export function checkedOrigin(value: string): TmsOrigin {
+  if (value !== origin && value !== portalOrigin) throw new TmsError('INVALID_SANDBOX', 400)
+  return value
+}
+
 export const awbPattern = /^[A-Za-z0-9_-]{3,64}$/
 export class TmsError extends Error {
   constructor(
@@ -18,6 +28,7 @@ export class TmsError extends Error {
 }
 export type Reserve = (pauseMs?: number) => Promise<number>
 type Dependency = {
+  origin?: TmsOrigin
   reserve: Reserve
   send?: typeof fetch
   sleep?: (ms: number) => Promise<void>
@@ -76,12 +87,14 @@ export function proof(shipment: Shipment, action: Action): Evidence | null {
 }
 
 export class TmsClient {
+  private readonly base: TmsOrigin
   private delay: (ms: number) => Promise<void>
   private remaining: number
   constructor(
     private key: string,
     private deps: Dependency,
   ) {
+    this.base = checkedOrigin(deps.origin === undefined ? origin : deps.origin)
     this.delay = deps.sleep ?? sleep
     this.remaining = deps.waitBudget ?? 62000
   }
@@ -103,7 +116,7 @@ export class TmsClient {
     await write?.guard?.()
     let response: Response
     try {
-      response = await (this.deps.send ?? fetch)(origin + '/v1/' + path, {
+      response = await (this.deps.send ?? fetch)(this.base + '/v1/' + path, {
         method: write ? 'POST' : 'GET',
         signal: AbortSignal.timeout(5000),
         redirect: 'manual',
@@ -127,6 +140,8 @@ export class TmsClient {
     const data = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null
     if (!response.ok) {
       const code = data?.error?.code
+      if (response.status === 401 && code === 'UNAUTHORIZED')
+        throw new TmsError('TMS_UNAUTHORIZED', 401)
       // Keep only recognised error codes. No upstream bodies, headers or URLs in logs.
       const safe = [
         'SUNDAY',
@@ -225,7 +240,11 @@ export class TmsClient {
     const data = await this.read<{ pincode: string; valid: boolean; serviceable: boolean }>(
       'pincodes/' + pin,
     )
-    if (data.pincode !== pin || typeof data.serviceable !== 'boolean')
+    if (
+      data.pincode !== pin ||
+      typeof data.valid !== 'boolean' ||
+      typeof data.serviceable !== 'boolean'
+    )
       throw new TmsError('PIN_UNVERIFIED', 502)
     return data.valid && data.serviceable
   }

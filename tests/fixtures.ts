@@ -1,5 +1,5 @@
 import type { Ndr, Shipment } from '../server/tms/types'
-import { origin } from '../server/tms/client'
+import { origin, type TmsOrigin } from '../server/tms/client'
 import type { ActionKind } from '../shared/domain'
 
 export function failed(awb: string, phone = 'demo-' + awb): Ndr {
@@ -19,7 +19,7 @@ export function failed(awb: string, phone = 'demo-' + awb): Ndr {
   }
 }
 
-export function transport() {
+export function transport(sandbox: TmsOrigin = origin) {
   const calls: { path: string; method: string; key?: string | null }[] = []
   const shipments = new Map<string, Shipment>()
   const writes = new Set<string>()
@@ -28,7 +28,7 @@ export function transport() {
   let afterWrite: (() => Promise<void>) | undefined
   const send: typeof fetch = async (input, init) => {
     const url = new URL(String(input))
-    if (url.origin !== origin) throw new Error('Tests cannot call outside the transport mock')
+    if (url.origin !== sandbox) throw new Error('Tests cannot call outside the transport mock')
     const path = url.pathname.slice(4)
     const headers = new Headers(init?.headers)
     const key = headers.get('Idempotency-Key')

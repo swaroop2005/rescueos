@@ -2,6 +2,7 @@ import { sql } from './db/client'
 import { registerDemo, ingest, scope, type Connection } from './db/intake'
 import { runOperation } from './db/actions'
 import { ownsTrial } from './db/case'
+import { activeTransport } from './db/sandbox'
 import { client } from './tms/limit'
 import { origin } from './tms/client'
 import { reminder } from './agent/copy'
@@ -76,7 +77,7 @@ export async function silence(ctx: Connection, limit = 60, preview?: PreviewDead
    join rescue.tenants t on t.id=c.tenant
    left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
    where c.phase='waiting' and ${dueNow} and c.replied_at is null and c.owner is null
-    and t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now())
+    and ${activeTransport}
    order by (t.kind='eval') desc,(t.kind='trial'),c.due_at limit ${limit}`)
   if (!due.length) return 0
   const values = await Promise.all(
@@ -115,7 +116,7 @@ export async function silence(ctx: Connection, limit = 60, preview?: PreviewDead
      due_at=case when not x.handover then greatest(now()+interval '1 minute',c.opened_at+x.delay*interval '1 minute') end
    from checks x,rescue.shipments s,rescue.tenants t
    where x.tenant=c.tenant and x.id=c.id and x.step is not null and s.tenant=c.tenant and s.awb=c.awb
-     and t.id=c.tenant and t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now()) and ${dueNow}
+     and t.id=c.tenant and ${activeTransport} and ${dueNow}
      and c.owner is null and c.replied_at is null and c.phase='waiting' and c.processing is null
      and ((c.reminder_at is null and not x.handover) or (c.reminder_at is not null and x.handover))
      and not exists(select from rescue.opt_outs where tenant=c.tenant and contact=s.contact)
@@ -142,7 +143,7 @@ async function repair(ctx: Connection) {
     select a.tenant,t.kind,a.conversation,a.id,c.private_to as viewer
     from rescue.actions a join rescue.tenants t on t.id=a.tenant
     join rescue.conversations c on c.id=a.conversation and c.tenant=a.tenant
-    where t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now()) and (
+    where ${activeTransport} and (
       (status='pending' and next_try<=now() and (attempts>0 or a.created_at<now()-interval '15 seconds')) or (status='sending' and a.lease_until<=now()))
     order by (t.kind='trial'),(a.kind='opt-out') desc,next_try limit 2`)
   for (const job of jobs) {

@@ -13,6 +13,19 @@ RescueOS follows up on failed deliveries for the Dellivery pilot. It keeps the d
 
 *The customer switches to evening in Hindi. The operator sees the approved time and the matching courier entry. Click either screenshot to enlarge it.*
 
+## Test logins and feature status
+
+**Guest access** opens automatically in a private browser window. No username, password or AI account is needed. Judges can try a rescue, take over that chat and test a copy of any brand’s settings. Saving rules across the desk requires owner access.
+
+| Status | What to try |
+|---|---|
+| Live | [Chat](#try-it-in-two-minutes) in English, Hindi, Hinglish or Tamil. Review a slot, address and landmark, prepaid request or return. Check PIN coverage, reminders, STOP and the verified courier timeline. |
+| Live | [Operator desk](#what-the-desk-shows), [private brand tests](#test-a-brand-without-signing-in) and [both judge endpoints](#judge-contract). |
+| Recorded replay | Agent Lab shows the 300 supplied examples and estimated model cost. The benchmark uses a simulated courier. |
+| Outside the pilot | Outbound voice, real WhatsApp messages, collecting payments and final delivery scans. |
+
+[Local setup](#run-it-locally) · [Configuration example](.env.example) · [AI usage log](#ai-usage-log) · [Architecture](ARCHITECTURE.md)
+
 ## Try it in two minutes
 
 Open the [guest demo](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1) in a private window. You can play both the customer and the operator without signing in. Please use fictional details. The chat looks like WhatsApp and writes to a sandbox. It can't contact real customers or take payments.
@@ -55,7 +68,9 @@ If a change is pending, open **Operator → Transport status**. It shows when th
 
 ## Judge contract
 
-Both routes are live with `EVAL_ENABLED=true`. Use a tracking number (AWB) and a key from the same [TMS sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/) tenant. The sandbox moved on 26 December. The original v1.1 ZIP points to the old host, whose keys won't work here.
+Both routes are live with `EVAL_ENABLED=true`. Use a tracking number (AWB) and test key from the same tenant on either the [replacement sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/) or the [portal sandbox](https://d2fx6o52qv8n2b.cloudfront.net/). The two request bodies below work unchanged.
+
+**Where the test key goes.** For a new `tms_` key, RescueOS checks a fixed public PIN on the replacement server. Only an explicit authentication rejection triggers the same check on the portal server. A portal key can therefore reach both official servers during setup. The shipment lookup, approvals and retries stay on the server that accepted it. To send a key to just one server, set the optional `X-RescueOS-Sandbox` header to `portal` or `replacement` on the start request. [Routing details](docs/architecture.md#which-sandbox-owns-the-shipment)
 
 Send the key in the request body. Keep it and the conversation ID private. The judge routes work without a browser session or RescueOS account.
 
@@ -101,9 +116,9 @@ flowchart LR
 
 The browser and the judge routes share a [coordinator](server/service.ts). When a report arrives, the assistant asks about the specific failure in English, Hindi, Hinglish or Tamil. If the customer stays silent, it sends one reminder and then hands the case to the desk.
 
-1. [Interpret the message](server/agent/interpretation.ts). A private MCP tool receives filtered words and a summary of the last question. STOP, consent and private fields stay local.
+1. [Interpret the message](server/agent/interpretation.ts). The private MCP tool `interpret_delivery` receives filtered words and a summary of the last question. STOP, consent and private fields stay local.
 2. [Check the request](server/agent/planner.ts). The app checks the customer's words against the brand policy and available options. Delivery dates run from today through the next three days in India, excluding Sundays. For an address correction, try changing PIN `999999` to `600020` and check that the landmark survives.
-3. [Write the reply](mcp/writing.ts). A second tool receives just the task, language, tone and conversational cue. The app [checks the wording](shared/reply-guard.ts) and fills in the facts. On the timeline you can see when the writer produced a new phrase, reused one or fell back to local text.
+3. [Write the reply](mcp/writing.ts). The second tool, `write_reply`, receives just the task, language, tone and conversational cue. The app [checks the wording](shared/reply-guard.ts) and fills in the facts. On the timeline you can see when the writer produced a new phrase, reused one or fell back to local text.
 4. [Verify the change](server/tms/client.ts). PostgreSQL saves the approved action before the courier call. Retries use the same operation ID. If a response goes missing, RescueOS checks the shipment and timeline first.
 
 [Architecture](ARCHITECTURE.md) · [Step through a correction](docs/architecture.md#following-a-customers-correction) · [Interface guide](docs/design.md) · [Research and references](docs/references.md)
@@ -111,9 +126,12 @@ The browser and the judge routes share a [coordinator](server/service.ts). When 
 ## AI usage log
 
 - **During development**, OpenAI Codex helped analyse the pilot pack, compare approaches and plan the architecture. It generated and revised TypeScript, SQL, the interface, MCP tools, tests, deployment scripts and docs. It also ran builds, deployed the app and helped diagnose lost responses and the sandbox migration.
+- **Checking a failure**, a portal-issued key produced HTTP 401 against the replacement server. Codex reproduced it with a synthetic order, added support for both servers and tested the original request again. It returned HTTP 200 with one matching prepaid event. The routing decision uses the TMS response and the stored tenant, without a model call.
 - **In the app**, Gemma on Cloudflare Workers AI handles interpretation and writing. Qwen on Groq provides a fallback. Neither model can approve a change or call the courier. The [paired examples](evaluation/dialogue.ts) compare decisions with and without a model.
 
 ## What passed
+
+[Version 1.5.1](docs/verification.md#version-151-two-sandboxes) passed the live booking, corrected address, prepaid, return and STOP checks on each sandbox. The test read the shipment back from the server that issued the key.
 
 [Version 1.5](docs/verification.md#version-15-private-brand-tests) added private brand tests. Two guest sessions tried opposite prepaid rules on the same brand. Direct courier checks covered all 16 combinations of action switches. The blocked requests made no changes. Each approved request produced one matching courier event.
 
@@ -156,12 +174,16 @@ The smoke tests create fictional shipments. The scheduler check needs a populate
 ```sh
 export RESCUE_URL=https://rescueos.swaroopchandraponnada999.workers.dev
 npm run smoke -- "$RESCUE_URL" --all
+npm run smoke -- "$RESCUE_URL" --all --portal
 npm run smoke:dialogue -- "$RESCUE_URL"
+npm run smoke:dialogue -- "$RESCUE_URL" --portal
 npm run verify:scheduler -- "$RESCUE_URL"
 npx playwright install chromium --only-shell
 npm run e2e
 SYNTHETIC_WRITES=1 npm run e2e -- -g 'private brand test'
 ```
+
+The `--portal` switch changes where the test creates shipments and checks results. It leaves the requests sent to the judge endpoints unchanged.
 
 The browser suite uses read-only checks by default. The last command creates private test shipments. Brand tests allow eight starts per session per minute. **Try a rescue** has a separate limit of ten shared cases per network per minute.
 

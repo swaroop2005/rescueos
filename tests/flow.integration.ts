@@ -12,6 +12,7 @@ import { turn } from '../server/service'
 import intelligence from '../mcp'
 import { Vault } from '../server/privacy'
 import { reserve } from '../server/tms/limit'
+import { origin, portalOrigin } from '../server/tms/client'
 import { defaultPolicy } from '../server/agent/policy'
 import { availableDates } from '../server/agent/time'
 import { failed, transport } from './fixtures'
@@ -1319,4 +1320,223 @@ it('reconciles a private write, then blocks access at expiry and clears only tha
   ).toBeUndefined()
   expect((await chat(ctx, a, separate.id)).phase).toBe('waiting')
   expect(await registerDemo(ctx)).toBe(tenant)
+})
+
+// Give each official sandbox its own records and authentication, even
+// when both issue the same tracking number and customer phone.
+function twoSandboxes() {
+  const portal = transport(portalOrigin)
+  const portalKey = 'tms_' + secret()
+  const mainKey = 'tms_' + secret()
+  const awb = 'X-SHARED'
+  for (const courier of [tms, portal]) courier.events.set(awb, failed(awb, 'same-0000000000'))
+  const calls: string[] = []
+  const send: typeof fetch = async (input, init) => {
+    const url = new URL(String(input))
+    const token = new Headers(init?.headers).get('Authorization')
+    const old = url.origin === portalOrigin
+    const courier = old ? portal : tms
+    if (token === 'Bearer ' + ctx.env.DEMO_TMS_KEY && !old) return tms.send(input, init)
+    calls.push((old ? 'portal ' : 'replacement ') + init?.method + ' ' + url.pathname + url.search)
+    if (token !== 'Bearer ' + (old ? portalKey : mainKey))
+      return Response.json({ error: { code: 'UNAUTHORIZED' } }, { status: 401 })
+    return courier.send(input, init)
+  }
+  vi.stubGlobal('fetch', send)
+  const start = (credential: string, hint?: string, tracking = awb) =>
+    http('/eval/conversations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hint ? { 'X-RescueOS-Sandbox': hint } : {}),
+      },
+      body: JSON.stringify({ awb: tracking, tms_api_key: credential }),
+    })
+  return { portal, portalKey, mainKey, awb, calls, send, start }
+}
+
+it('uses the unmodified judge requests on either sandbox without mixing identical AWBs', async () => {
+  const { portal, portalKey, mainKey, awb, calls, start } = twoSandboxes()
+  const primary = await start(mainKey)
+  const alternate = await start(portalKey)
+  expect([primary.status, alternate.status]).toEqual([200, 200])
+  expect(calls).toEqual([
+    'replacement GET /v1/pincodes/110001',
+    'replacement GET /v1/ndr?awb=' + awb,
+    'replacement GET /v1/pincodes/110001',
+    'portal GET /v1/pincodes/110001',
+    'portal GET /v1/ndr?awb=' + awb,
+  ])
+  const a = (await primary.json()).conversation_id
+  const b = (await alternate.json()).conversation_id
+  expect(a).not.toBe(b)
+  const body = await load(ctx, b, { kind: 'eval' })
+  expect(body.tms_origin).toBe(portalOrigin)
+  expect(body.credential).not.toContain(portalKey)
+  expect((await http('/desk/cases/' + b)).status).toBe(404)
+  calls.length = 0
+  expect((await (await start(portalKey)).json()).conversation_id).toBe(b)
+  expect(calls).toEqual(['portal GET /v1/ndr?awb=' + awb])
+  const send = async (id: string, text: string) => {
+    const r = await http('/eval/conversations/' + id + '/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+    expect(r.status).toBe(200)
+    const result = await r.json()
+    expect(JSON.stringify(result)).not.toContain(portalKey)
+    return result.messages
+  }
+  await send(b, date + ' morning')
+  await send(b, 'Nahi, shaam ko')
+  expect(portal.writes.size).toBe(0)
+  await send(b, 'haan sahi hai')
+  await send(b, 'haan sahi hai')
+  expect(portal.shipments.get(awb)?.next_attempt).toMatchObject({ date, slot: 'evening' })
+  expect(portal.writes.size).toBe(1)
+  expect(calls.every((c) => c.startsWith('portal '))).toBe(true)
+  expect(tms.writes.size).toBe(0)
+  calls.length = 0
+  await send(a, 'STOP')
+  expect(await send(a, 'hello')).toEqual([])
+  expect(tms.shipments.get(awb)?.opted_out).toBe(true)
+  expect(portal.shipments.get(awb)?.opted_out).toBe(false)
+  expect(calls.every((c) => c.startsWith('replacement '))).toBe(true)
+})
+
+it('accepts an explicit single sandbox, refuses a different host after binding and never follows URL hints', async () => {
+  const { portalKey, mainKey, start, calls, awb } = twoSandboxes()
+  expect((await start(portalKey, 'https://elsewhere.invalid')).status).toBe(400)
+  for (const forbidden of [
+    ctx.env.DEMO_TMS_KEY,
+    ctx.env.TRIAL_TMS_KEY!,
+    ctx.env.ADMIN_KEY,
+    ctx.env.ENCRYPTION_KEY,
+  ])
+    expect((await start(forbidden, 'portal')).status).toBe(403)
+  expect(calls).toHaveLength(0)
+  expect((await start(portalKey, 'portal')).status).toBe(200)
+  expect((await start(mainKey, 'replacement')).status).toBe(200)
+  expect((await start(portalKey, 'replacement')).status).toBe(409)
+  expect((await start(mainKey, 'portal')).status).toBe(409)
+  expect(calls).toEqual(['portal GET /v1/ndr?awb=' + awb, 'replacement GET /v1/ndr?awb=' + awb])
+})
+
+it('stops after both services reject a new sandbox key and never sends a shipment number', async () => {
+  const { start, calls } = twoSandboxes()
+  expect((await start('tms_' + secret())).status).toBe(401)
+  expect(calls).toEqual(['replacement GET /v1/pincodes/110001', 'portal GET /v1/pincodes/110001'])
+})
+
+it('does not change hosts if the authenticated server cannot find a shipment', async () => {
+  const { start, mainKey, portalKey, calls } = twoSandboxes()
+  expect((await start(mainKey, undefined, 'X-ABSENT')).status).toBe(404)
+  expect(calls.filter((c) => c.startsWith('portal '))).toHaveLength(0)
+  calls.length = 0
+  expect((await start(portalKey, undefined, 'X-OTHER')).status).toBe(404)
+  expect(calls.filter((c) => c.includes('ndr?'))).toEqual(['portal GET /v1/ndr?awb=X-OTHER'])
+})
+
+it.each([301, 401, 403, 404, 429, 500])(
+  'leaves an ambiguous probe on the primary for HTTP %i',
+  async (status) => {
+    const { mainKey, start } = twoSandboxes()
+    const destinations: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      destinations.push(String(input))
+      return Response.json(
+        { error: { code: 'OTHER' } },
+        { status, headers: { 'Retry-After': '180' } },
+      )
+    })
+    const response = await start(mainKey)
+    expect(response.ok).toBe(false)
+    expect(destinations).toEqual(Array(status === 500 ? 4 : 1).fill(origin + '/v1/pincodes/110001'))
+  },
+)
+
+it('does not discover a second host after a key has already been accepted', async () => {
+  const { mainKey, start } = twoSandboxes()
+  expect((await start(mainKey)).status).toBe(200)
+  const fetcher = vi.fn(async () =>
+    Response.json({ error: { code: 'UNAUTHORIZED' } }, { status: 401 }),
+  )
+  vi.stubGlobal('fetch', fetcher)
+  expect((await start(mainKey)).status).toBe(401)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('reconciles a portal write on the portal after a lost response and worker restart', async () => {
+  const { portal, portalKey, send, awb, calls } = twoSandboxes()
+  const access = { kind: 'eval' } as const
+  const id = (await startEvaluation(ctx, portalKey, awb)).conversation_id
+  const row = await load(ctx, id, access)
+  calls.length = 0
+  await turn(ctx, id, access, 'I want to pay online')
+  let unavailable = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (unavailable) return new Response(null, { status: 429, headers: { 'Retry-After': '180' } })
+    const response = await send(input, init)
+    if (init?.method === 'POST') {
+      unavailable = true
+      throw new Error('Courier saved the change but the response was lost')
+    }
+    return response
+  })
+  await turn(ctx, id, access, 'yes')
+  expect((await load(ctx, id, access)).phase).toBe('syncing')
+  expect(portal.writes.size).toBe(1)
+  vi.stubGlobal('fetch', send)
+  await ctx.db.rows(sql`delete from rescue.request_windows where bucket=${'tms:' + row.tenant}`)
+  await ctx.db.rows(
+    sql`update rescue.actions set next_try=now()-interval '1 second' where conversation=${id}`,
+  )
+  expect(await tick(other)).toMatchObject({ recovery: 1 })
+  expect((await load(other, id, access)).phase).toBe('resolved')
+  expect(portal.shipments.get(awb)?.payment_mode).toBe('PREPAID_PENDING')
+  expect(portal.writes.size).toBe(1)
+  expect(calls.filter((c) => c.includes(' POST '))).toHaveLength(1)
+  expect(calls.every((c) => c.startsWith('portal '))).toBe(true)
+  expect(tms.writes.size).toBe(0)
+})
+
+it('keeps reminders and STOP on the portal and retires its expired credentials', async () => {
+  const { portalKey, portal, awb, calls } = twoSandboxes()
+  const access = { kind: 'eval' } as const
+  const id = (await startEvaluation(ctx, portalKey, awb)).conversation_id
+  const row = await load(ctx, id, access)
+  calls.length = 0
+  await ctx.db.rows(sql`update rescue.conversations set opened_at=now()-interval '35 minutes',
+    due_at=now()-interval '5 minutes' where id=${id}`)
+  await silence(ctx)
+  await silence(other)
+  expect(
+    await ctx.db.one(sql`select count(*)::int as n from rescue.messages
+    where conversation=${id} and source_id='reminder'`),
+  ).toEqual({ n: 1 })
+  await turn(ctx, id, access, 'STOP')
+  expect(portal.shipments.get(awb)?.opted_out).toBe(true)
+  expect(calls.every((c) => c.startsWith('portal '))).toBe(true)
+  await ctx.db.rows(
+    sql`update rescue.tenants set expires_at=now()-interval '1 minute' where id=${row.tenant}`,
+  )
+  await expect(load(ctx, id, access)).rejects.toThrow('NOT_FOUND')
+  await tick(other)
+  expect(
+    await ctx.db.one(sql`select credential from rescue.tenants where id=${row.tenant}`),
+  ).toEqual({ credential: null })
+})
+
+it('rejects an altered tenant binding even when the other address is on the allowlist', async () => {
+  const { portalKey, awb, calls } = twoSandboxes()
+  const id = (await startEvaluation(ctx, portalKey, awb)).conversation_id
+  const row = await load(ctx, id, { kind: 'eval' })
+  await ctx.db.rows(sql`update rescue.tenants set tms_origin=${origin} where id=${row.tenant}`)
+  calls.length = 0
+  await expect(startEvaluation(ctx, portalKey, awb)).rejects.toThrow('SANDBOX_MISMATCH')
+  await expect(turn(ctx, id, { kind: 'eval' }, 'Tomorrow morning')).rejects.toThrow(
+    'SANDBOX_MISMATCH',
+  )
+  expect(calls).toEqual([])
 })

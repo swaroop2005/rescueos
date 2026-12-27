@@ -97,6 +97,10 @@ Open [a new rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1
 
 Follow [db/actions.ts](../server/db/actions.ts), [tms/client.ts](../server/tms/client.ts) and [scheduler.ts](../server/scheduler.ts). The [live smoke test](../scripts/live-smoke.ts) deliberately discards a successful reply from the sandbox. The [PostgreSQL suite](../tests/flow.integration.ts) also simulates an outage of every read-back before a new worker recovers the operation.
 
+## What changed when the TMS moved?
+
+A fresh key from the portal got a 401 on the replacement service. Both servers issue the same type of key. [The start route](../server/db/sandbox.ts) checks a constant PIN with a new sandbox key and only tries the portal on an explicit authentication rejection. For a portal key both services may see that credential. A caller who already knows the right server can specify it on the first request. Each saved conversation keeps the same server, even after a timeout or restart.
+
 ## Role-play with the operations head
 
 > “I’m pausing automatic changes on this shipment and checking the courier’s current instruction. I’ll compare what the customer last requested, the proposal they approved, the payload we sent and the visit the TMS now shows. I won’t send a second booking to guess at a fix.”

@@ -13,7 +13,7 @@ flowchart TD
   D[Operations desk] <--> W
   B[Private brand test] -->|Draft and example issue| W
   S[Minute schedule] -->|Poll, remind and reconcile| W
-  W <-->|Reports, changes and shipment timeline| T[Transport sandbox]
+  W <-->|Reports, changes and shipment timeline| T[Selected transport sandbox]
   W <-->|Hyperdrive| P[(Supabase PostgreSQL)]
   W -->|Allowed terms and context| M[Private MCP Worker]
   W -->|Validated task and style codes| M
@@ -22,6 +22,8 @@ flowchart TD
 ```
 
 The public Worker serves the React app and Hono API. [Intake](server/db/intake.ts) uses a dedicated demo key for the operator desk. The [two evaluation endpoints](README.md#judge-contract) accept a separate tenant and use the same [turn coordinator](server/service.ts) as customer chat. The dashboard cannot browse evaluator shipments. Demo and evaluation tenant IDs depend on both the key and the pinned sandbox origin. Migration 004 leaves old tenants outside the active host so a scheduled retry cannot replay an old approval against a new sandbox.
+
+[Judge routing](server/db/sandbox.ts) supports both official servers. The first check uses a constant PIN so a server that rejects the key never receives the tracking number during automatic detection. A portal key may reach both servers. A caller can choose just one using [the optional header](README.md#judge-contract). A saved conversation, its verification reads and all retries stay on its original server. Timeouts and missing shipments cannot change that choice.
 
 [Private brand tests](server/db/trials.ts) each get an expiring workspace, one synthetic shipment and a copy of the draft. The server checks the browser session on every read, message and timer jump. These tests share a dedicated sandbox key and request limit. The dashboard totals, saved policies and evaluator routes cannot target them. [How isolation works](docs/architecture.md#private-brand-tests).
 

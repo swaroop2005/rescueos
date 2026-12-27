@@ -33,7 +33,7 @@ for (const file of names) {
   const content = git('show', ':' + file)
   if (
     (example && !safeExample(content)) ||
-    /gsk_[A-Za-z0-9]{20,}|github_pat_[\w]{15,}|gh[psoru]_[A-Za-z0-9]{25,}|postgres(?:ql)?:\/\/[^/\s]*:[^@\s]+@|BEGIN (?:RSA )?PRIVATE KEY|\/home\/[a-z].+\/private-inputs|api_key['"]?\s*:\s*['"][^'"\s]{22,}/i.test(
+    /\btms_[a-f0-9]{36}\b|gsk_[A-Za-z0-9]{20,}|github_pat_[\w]{15,}|gh[psoru]_[A-Za-z0-9]{25,}|postgres(?:ql)?:\/\/[^/\s]*:[^@\s]+@|BEGIN (?:RSA )?PRIVATE KEY|\/home\/[a-z].+\/private-inputs|api_key['"]?\s*:\s*['"][^'"\s]{22,}/i.test(
       content,
     )
   ) {

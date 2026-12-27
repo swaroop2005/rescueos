@@ -37,6 +37,16 @@ The [scheduler](../server/scheduler.ts) alternates between the open-feed cursor 
 
 The demo tenant is the only one polled. [Evaluator intake](../server/db/intake.ts) reads just the requested AWB under the supplied credential. An invalid key cannot fall back to the demo. Repeated starts reuse the opening. An evaluator ID is a bearer capability, never a public desk ID.
 
+### Which sandbox owns the shipment?
+
+Both published TMS servers issue similar keys but keep separate records. Only the two fixed HTTPS addresses in [the client](../server/tms/client.ts) are allowed. The desk, polling and private brand tests use the replacement server.
+
+1. [Resolve the evaluator key](../server/db/sandbox.ts). Check both origin-specific tenant IDs in PostgreSQL. A matching tenant keeps its saved server. The optional `X-RescueOS-Sandbox: portal` or `X-RescueOS-Sandbox: replacement` header on the first request selects one destination. A conflicting choice fails before a network call.
+2. For a new unpinned `tms_` key, request `GET /v1/pincodes/110001` on the replacement server. The PIN is constant. Only a TMS 401 with code `UNAUTHORIZED` permits that same credential check on the portal. **A portal test key can reach both servers.** Other token formats use the replacement by default. A bad PIN response, redirect, timeout, 429, 5xx or missing shipment never causes a switch.
+3. Fetch the requested AWB from the selected server. A successful start stores that origin with an encrypted credential and uses its own rate budget. Future messages need only the conversation ID. [Before contacting the TMS](../server/db/case.ts), the server checks that the stored origin and key still match the tenant. The scheduler applies the same scope when retrying a pending approval.
+
+An outage on the replacement can block automatic detection for a new key. If you know which sandbox issued it, start with the matching header. Never submit a production credential.
+
 ## What decides a turn
 
 1. Check who sent the message and which case they can access. STOP takes priority even if an operator has taken over or the browser is showing an old version. The browser reuses its message ID on retry. The judge API sends only text, so send those messages one at a time.
@@ -142,7 +152,7 @@ sequenceDiagram
 
 ## Data and trust boundaries
 
-The [migrations](../migrations) use a private schema and a restricted runtime role. The tenant key is a keyed digest of the sandbox credential. A shipment has many NDRs and at most one live conversation. Duplicate reports generate no extra opening. Older scans remain in the shipment timeline. A newer scan during an active case pauses the old instruction. A fresh failure after closure can start a new case. History includes only attempts the viewer may access. The chat reads up to 150 recent messages.
+The [migrations](../migrations) use a private schema and a restricted runtime role. The tenant ID is a keyed digest of the sandbox origin and credential. A shipment has many NDRs and at most one live conversation. Duplicate reports generate no extra opening. Older scans remain in the shipment timeline. A newer scan during an active case pauses the old instruction. A fresh failure after closure can start a new case. History includes only attempts the viewer may access. The chat reads up to 150 recent messages.
 
 [Authenticated encryption](../server/privacy.ts) protects evaluator keys, message bodies, state and action payloads. Contact suppression uses a tenant-specific keyed digest. The database retains operational fields including the AWB, city, brand, reason, amount in paise and timestamps. Public demo names are aliases. Use synthetic data only. This pilot has no enterprise identity provider or production retention agreement.
 

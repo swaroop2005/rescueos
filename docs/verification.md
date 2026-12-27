@@ -1,8 +1,27 @@
 # What was tested
 
-[Brand test results](#version-15-private-brand-tests) · [Reply checks](#version-14-reply-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/52071877348) · [Deployment guide](deployment.md)
+[Both sandboxes](#version-151-two-sandboxes) · [Brand test results](#version-15-private-brand-tests) · [Reply checks](#version-14-reply-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Latest independent checks](https://github.com/swaroop2005/rescueos/actions/workflows/verify.yml) · [Deployment guide](deployment.md)
 
 On 27 December 2026, both [judge endpoints](../README.md#judge-contract) worked with fresh sandbox keys. The [live check](../scripts/live-smoke.ts) verified a booking, an address correction, a pending prepaid request, a return and an opt-out. A deliberately lost reply still left one booking. The scheduler check, 17 public browser checks and a separate chat using the hosted model also passed.
+
+## Version 1.5.1 two sandboxes
+
+On 27 December a new test tenant on the [portal server](https://d2fx6o52qv8n2b.cloudfront.net/) worked directly, but the live app sent the lookup to the [replacement](https://em6eedf3kv.ap-south-1.awsapprunner.com/) and returned 401. After the fix, the same test with a fresh synthetic shipment returned 200 on both endpoints. The portal recorded exactly one prepaid request.
+
+| Test on the live app | Replacement | Portal |
+|---|---|---|
+| Repeated start, corrected slot and repeated approval | One evening booking | One evening booking |
+| Lost successful response, verified by direct read | One booking | One booking |
+| Tamil address correction | Rejected bad PIN and saved correction | Rejected bad PIN and saved correction |
+| Hindi prepaid request | Payment pending | Payment pending |
+| English return | One confirmed return | One confirmed return |
+| STOP and a later message | One opt-out, then silence | One opt-out, then silence |
+
+The [smoke script](../scripts/live-smoke.ts) creates its own keys, calls the [two unchanged judge routes](../README.md#judge-contract) and reads the original courier record. For the lost-response case it deliberately discards one successful response in the transport client. Run the [commands](../README.md#check-a-live-deployment) with and without `--portal`. The flag changes where the fixtures are created and verified. The app receives no routing hint.
+
+The local release passed 953 unit tests, 58 database tests and 30 browser tests. The hosted-only chat is excluded from local rehearsal. The [database tests](../tests/flow.integration.ts) include identical tracking numbers on two servers, an interrupted portal write, restart recovery, conflicting host choices, expiry and STOP. A further 17 read-only browser tests passed on the public deployment.
+
+The [conversation test](../scripts/conversation-smoke.ts) also covered five failure reasons in English, Hindi, Hinglish and Tamil on each server. In the first parallel run, 36 of 40 checks finished and four were interrupted in transit. We repeated those four with fresh shipments. All 40 combinations passed. Each check read the courier record before approval and after a repeated approval, verifying that nothing changed early and only one action was recorded.
 
 ## Version 1.5 private brand tests
 
@@ -127,7 +146,7 @@ At 02:25 IST on 26 December, a [synthetic browser test](https://github.com/swaro
 
 ### When the sandbox returned 500
 
-This incident occurred on the previous host. The updated brief, app and tests use the [replacement](deployment.md#transport-host-change-on-26-december).
+This earlier incident occurred on the portal host. The desk moved to the [replacement](deployment.md#transport-host-change-on-26-december). The evaluator now supports [both servers](#version-151-two-sandboxes).
 
 At 05:40 IST a [post-idle run](https://github.com/swaroop2005/rescueos/actions/runs/51868886357) failed before starting a conversation. Independent calls reproduced HTTP 500 on the sandbox’s tenant and NDR creation endpoints. Existing shipment reads still worked. A seeded evaluator case remained unverified for five cycles, then went to the desk. The shipment timeline still contained only the initial delivery failure. There was one pending message and one handoff. The unverified action earned no recovery credit.
 

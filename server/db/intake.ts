@@ -1,7 +1,7 @@
 import { sql, type Database } from './client'
 import type { Env } from '../env'
 import { Vault } from '../privacy'
-import { client } from '../tms/limit'
+import { evaluationTransport, tenantId, type SandboxName } from './sandbox'
 import { origin, TmsError } from '../tms/client'
 import type { Ndr } from '../tms/types'
 import { initial } from '../agent/engine'
@@ -11,7 +11,6 @@ import type { Policy } from '../../shared/domain'
 
 export type Connection = { db: Database; vault: Vault; env: Env }
 export const scope = (tenant: string, id: string, field: string) => tenant + ':' + id + ':' + field
-export const tenantId = (v: Vault, key: string) => v.digest('tms:' + origin, key)
 
 const safeRemarks = new Set([
   'Phone switched off, no answer at door',
@@ -153,20 +152,27 @@ export async function registerDemo(ctx: Connection) {
   )
   return id
 }
-export async function startEvaluation(ctx: Connection, key: string, awb: string) {
-  const tenant = await tenantId(ctx.vault, key)
-  if (key.trim() === ctx.env.TRIAL_TMS_KEY?.trim() || key.trim() === ctx.env.DEMO_TMS_KEY.trim())
-    throw new TmsError('NOT_EVALUATION', 403)
-  const event = await client(ctx.db, tenant, key).find(awb)
+export async function startEvaluation(
+  ctx: Connection,
+  key: string,
+  awb: string,
+  choice?: SandboxName,
+) {
+  const { tenant, host, tms } = await evaluationTransport(ctx, key, choice)
+  const event = await tms.find(awb)
   if (event.status !== 'closed') {
     const credential = await ctx.vault.seal(tenant, key)
-    await ctx.db.rows(sql`insert into rescue.tenants(id,kind,credential,expires_at,tms_origin)
-    values(${tenant},'eval',${credential},now()+interval '24 hours',${origin})
-    on conflict(id) do update set credential=excluded.credential,expires_at=excluded.expires_at where rescue.tenants.kind='eval'`)
+    const bound = await ctx.db
+      .one(sql`insert into rescue.tenants(id,kind,credential,expires_at,tms_origin)
+    values(${tenant},'eval',${credential},now()+interval '24 hours',${host})
+    on conflict(id) do update set credential=excluded.credential,expires_at=excluded.expires_at
+      where rescue.tenants.kind='eval' and rescue.tenants.tms_origin=excluded.tms_origin returning id`)
+    if (!bound) throw new TmsError('SANDBOX_MISMATCH', 409)
     await ingest(ctx, tenant, [event], new Map())
   }
   const entry = await ctx.db.one<{ id: string; phase: string; body: string | null }>(sql`
    select c.id,c.phase,m.body from rescue.conversations c
+   join rescue.tenants t on t.id=c.tenant and t.kind='eval' and t.tms_origin=${host} and t.expires_at>now()
    left join rescue.messages m on m.tenant=c.tenant and m.conversation=c.id and m.source_id='opening'
    left join rescue.related_reports r on r.tenant=c.tenant and r.conversation=c.id and r.external_id=${event.ndr_id}
    where c.tenant=${tenant} and c.awb=${awb} and (c.ndr=${event.ndr_id} or r.external_id is not null)`)

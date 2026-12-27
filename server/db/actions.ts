@@ -20,7 +20,8 @@ async function guard(ctx: Connection, row: Loaded, job: Job, action: Action) {
    join rescue.shipments s on s.awb=c.awb and s.tenant=c.tenant
    left join rescue.brand_policies p on p.tenant=s.tenant and p.brand=s.brand
    where a.id=${job.id} and a.tenant=${row.tenant} and a.status='sending'
-    and exists(select from rescue.tenants t where t.id=c.tenant and (t.kind='demo' or t.expires_at>now()))
+    and exists(select from rescue.tenants t where t.id=c.tenant and t.kind=${row.kind}
+        and t.tms_origin=${row.tms_origin} and (t.kind='demo' or t.expires_at>now()))
     and a.lease_id=${job.lease_id} and a.lease_until>now()`)
   if (!current?.permitted || !permitted(row.info.policy, action.kind))
     throw new TmsError('WITHDRAWN', 409)
