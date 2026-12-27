@@ -742,6 +742,24 @@ test.describe('Synthetic sandbox writes', () => {
     await expect(page.locator('.brand-test')).toHaveJSProperty('scrollWidth', 320)
   })
 
+  test('private brand test hands over a disabled address request without collecting details', async ({
+    page,
+  }) => {
+    await page.goto('/settings')
+    await choose(page, 'Example delivery issue', 'Address issue')
+    await choose(page, 'Example language', 'English')
+    await page.getByRole('switch', { name: 'Correct an address' }).click()
+    await btn(page, 'Test configuration').click()
+    await expect(page.locator('.customer-log')).toContainText('speak to a person')
+    await expect(btn(page, 'Fix address')).toHaveCount(0)
+    await send(page, 'Yes')
+    await expect(page.locator('.test-outcome')).toContainText('Handed off')
+    await expect(page.locator('.test-outcome')).toContainText('No shipment changes')
+    await expect(page.locator('.customer-log')).not.toContainText('six-digit PIN')
+    await expect(page.getByRole('textbox', { name: 'Customer message' })).toHaveCount(0)
+    await expect(page.locator('.customer-end')).toContainText('No operator notified')
+  })
+
   test('private brand test retries a lost start reply without creating another chat', async ({
     page,
   }) => {

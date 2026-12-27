@@ -130,7 +130,7 @@ export function financial(t: string) {
 }
 export function askHuman(t: string) {
   if (
-    /\b(?:(?:speak|talk|chat) (?:with|to) (?:a |some |another |the )?(?:person|human|team|staff|support)|someone i (?:can|could) (?:speak|talk) (?:to|with)|(?:get|request|need|want) (?:a )?call ?back|support se baat|team se baat)\b/u.test(
+    /\b(?:(?:speak|talk|chat) (?:with|to) (?:a |some |another |the )?(?:person|human|team|staff|support)|someone i (?:can|could) (?:speak|talk) (?:to|with)|(?:get|find) me (?:a person|someone)|(?:get|request|need|want) (?:a )?call ?back|support se baat|team se baat)\b/u.test(
       t,
     )
   )

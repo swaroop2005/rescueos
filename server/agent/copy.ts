@@ -47,6 +47,22 @@ export type CaseInfo = {
   remark: string
   policy: Policy
 }
+// The answer to "Would you like to speak to a person?" is about help,
+// even if the original delivery report says the customer refused the parcel.
+export function offersHandoff(info: CaseInfo) {
+  const can = info.policy.allowed
+  switch (info.reason) {
+    case 'ADDRESS_ISSUE':
+      return !can.includes('address')
+    case 'COD_NOT_READY':
+      return !can.includes('payment-mode') && !can.includes('reattempt')
+    case 'CUSTOMER_REFUSED':
+      return !can.includes('rto') && !can.includes('reattempt')
+    default:
+      return !can.includes('reattempt')
+  }
+}
+
 export function opening(info: CaseInfo, l: Lang, noPreference = false) {
   const ref = info.brand + ' · ••••' + info.awb.slice(-4)
   const intro = say(
@@ -73,16 +89,9 @@ export function opening(info: CaseInfo, l: Lang, noPreference = false) {
     'டெலிவரிக்கு எங்கள் குழு உதவ முடியும். ஒருவரிடம் பேச விரும்புகிறீர்களா?',
   )
   let question = say(l, ...(reasonCopy[info.reason] ?? reasonCopy.CUSTOMER_NOT_REACHABLE))
-  if (info.reason === 'ADDRESS_ISSUE' && !can.includes('address')) question = manual
-  if (
-    (info.reason === 'CUSTOMER_NOT_REACHABLE' || info.reason === 'FUTURE_DELIVERY_REQUESTED') &&
-    !reschedule
-  )
-    question = manual
-  if (info.reason === 'CUSTOMER_REFUSED' && !can.includes('rto') && !reschedule) question = manual
-  if (info.reason === 'COD_NOT_READY') {
-    if (!pay && !reschedule) question = manual
-    else if (!pay)
+  if (offersHandoff(info)) question = manual
+  else if (info.reason === 'COD_NOT_READY') {
+    if (!pay)
       question = say(
         l,
         'Cash wasn’t ready. When would you like us to try again?',

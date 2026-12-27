@@ -13,6 +13,7 @@ import { attitudeOf, leadIn, nextQuestion, fieldTask, questionFor, requestText }
 import { allowedDate, availableDates, dateIssue, normalize } from './time'
 import {
   opening,
+  offersHandoff,
   askDay,
   askField,
   askSlot,
@@ -53,6 +54,7 @@ export type State = {
   lang: Lang
   focus?: Goal
   about?: Move
+  offeredHelp?: boolean
   offered?: { kind: 'day'; days: string[]; hint?: 'number' | 'help' } | { kind: 'slot' }
   date?: string
   slot?: Slot
@@ -96,6 +98,7 @@ export function initial(info: CaseInfo, language?: string | null): State {
   const desired = language?.trim() ? preferred(language) : info.policy.languages[0]!
   return {
     lang: info.policy.languages.includes(desired) ? desired : info.policy.languages[0]!,
+    ...(offersHandoff(info) && { offeredHelp: true }),
     turns: 0,
     uncertain: 0,
     queue: [],
@@ -194,6 +197,7 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
   // Position words like “the second one” refer only to the last displayed list.
   delete s.offered
   delete s.about
+  delete s.offeredHelp
   let prefix = ''
   let fixed = ''
   let cue: ReplyInput['cue'] = 'neutral'
@@ -274,6 +278,7 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
     delete s.proposal
     if (++s.uncertain >= 3) return handoff('Needs clarification')
     const task = nextQuestion(info, s)
+    if (!task) s.offeredHelp = true
     const question = (written?: string) => questionFor(info, s, s.uncertain > 1, written)
     return result(
       task
@@ -315,6 +320,11 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
             : move === 'greeting' || move === 'thanks'
               ? 'Customer acknowledged'
               : 'Question answered'
+    if (
+      ['greeting', 'thanks', 'order_info', 'repeat', 'status'].includes(move) &&
+      !nextQuestion(info, s)
+    )
+      s.offeredHelp = true
     return result(planAnswerWording(move, info, s, now, disputed), event)
   }
   if (isOptOut(t)) return stopped(s)
@@ -380,6 +390,20 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
   // "Yes" applies only to the proposal currently under review.
   const yes = isAffirmative(t),
     no = command(t).no
+  if (prior.offeredHelp && !prior.proposal) {
+    if (yes) return handoff('Customer accepted a handoff')
+    if (no)
+      return result(
+        say(
+          l,
+          'Okay. I haven’t changed your delivery. Let me know if you need help.',
+          'Theek hai. Delivery mein koi badlav nahi hua. Madad chahiye toh bataiye.',
+          'ठीक है। आपकी डिलीवरी में कोई बदलाव नहीं किया है। मदद चाहिए तो बताइए।',
+          'சரி. உங்கள் டெலிவரியில் எந்த மாற்றமும் செய்யவில்லை. உதவி தேவைப்பட்டால் சொல்லுங்கள்.',
+        ),
+        'Handoff declined',
+      )
+  }
   if (prior.proposal && (yes || acceptsProposal(t, prior.proposal, now))) {
     const action = prior.proposal
     delete s.proposal
@@ -428,7 +452,10 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
       s.offered = s.date ? { kind: 'slot' } : { kind: 'day', days: availableDates(now) }
       return reply
     }
-    if (prior.turns === 0) return result(opening(info, l), 'Language changed')
+    if (prior.turns === 0) {
+      if (offersHandoff(info)) s.offeredHelp = true
+      return result(opening(info, l), 'Language changed')
+    }
     return result(
       say(
         l,

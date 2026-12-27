@@ -28,6 +28,61 @@ const requests = [
 ] as const
 
 describe('brand choices', () => {
+  it.each([
+    ['en', 'Yes', 'No'],
+    ['hinglish', 'haan', 'nahi'],
+    ['hi', 'हाँ', 'नहीं'],
+    ['ta', 'ஆம்', 'இல்லை'],
+  ] as const)(
+    'treats replies to a handoff offer as answers about help in %s',
+    async (lang, yes, no) => {
+      const tools = { now, serviceable: vi.fn(async () => true) }
+      for (const reason of [
+        'CUSTOMER_NOT_REACHABLE',
+        'CUSTOMER_REFUSED',
+        'FUTURE_DELIVERY_REQUESTED',
+        'ADDRESS_ISSUE',
+        'COD_NOT_READY',
+      ] as const) {
+        const current = { ...info, reason, policy: { ...defaultPolicy, allowed: [] } }
+        const state = initial(current, lang)
+        const accept = await decide(current, state, yes, tools)
+        expect(accept.phase, reason).toBe('human')
+        expect(accept.event).toBe('Customer accepted a handoff')
+        expect(accept.execute).toBeUndefined()
+        const decline = await decide(current, state, no, tools)
+        expect(decline.event, reason).toBe('Handoff declined')
+        expect(decline.execute).toBeUndefined()
+        expect(decline.state.proposal).toBeUndefined()
+      }
+    },
+  )
+
+  it('remembers an offer of help after switching languages or asking which order this is', async () => {
+    const current: CaseInfo = {
+      ...info,
+      reason: 'ADDRESS_ISSUE',
+      policy: { ...defaultPolicy, allowed: ['reattempt'] },
+    }
+    const tools = { now, serviceable: vi.fn(async () => true) }
+    const state = initial(current)
+    const switchLang = await decide(current, state, 'தமிழ்', tools)
+    expect((await decide(current, switchLang.state, 'ஆம்', tools)).phase).toBe('human')
+    const question = await decide(current, state, 'Which order is this?', tools)
+    expect((await decide(current, question.state, 'Yes', tools)).phase).toBe('human')
+    const delivery = await decide(current, state, 'tomorrow evening', tools)
+    expect(delivery.state.proposal?.kind).toBe('reattempt')
+    expect(delivery.state.offeredHelp).toBeUndefined()
+    expect((await decide(current, delivery.state, 'Yes', tools)).execute?.kind).toBe('reattempt')
+  })
+  it('accepts a free-text request for a person without a booking', async () => {
+    const handoff = await decide(info, initial(info), 'Please get me a person', {
+      now,
+      serviceable: vi.fn(),
+    })
+    expect(handoff.phase).toBe('human')
+    expect(handoff.execute).toBeUndefined()
+  })
   it.each([null, undefined, '', '  '])(
     'uses the selected default with no preference (%s)',
     (language) => {
