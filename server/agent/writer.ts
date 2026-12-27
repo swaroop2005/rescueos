@@ -11,8 +11,8 @@ import type { Policy } from '../../shared/domain'
 import type { Decision } from './engine'
 import { GEMMA, QWEN } from '../../shared/interpret'
 
-// A local closure owns the facts and layout. It is never serialized. Passing
-// no sentence renders the complete, safe reply even with no model service.
+// The app fills in the facts here. Calling render() without a sentence
+// gives us a complete reply even when both models are down.
 export type Wording = {
   task: ReplyTask
   render: (sentence?: string) => string
@@ -25,7 +25,7 @@ export type Planned = Decision & {
   voice?: {
     wording: Wording
     intro: string
-    // A factual prefix (e.g. the order identity) cannot be replaced by prose.
+    // Keep the store name and masked tracking reference outside the draft.
     fixed: string
     cue: ReplyInput['cue']
   }
@@ -103,9 +103,9 @@ export async function wordDecision(
   }
 }
 
-// Reuse only service-validated, generic prose. No filled-in sentence, customer
-// input, profile, recipient, key or approval is stored here. Each warm isolate
-// has its own small cache. Never share an in-flight request across Workers.
+// Cache the checked question before filling in the date or other case details.
+// Each Worker isolate can reuse "Would [VISIT] work?" across chats.
+// Fill in the visit per chat and keep pending requests local to this Worker.
 export function reusableWriter(now = Date.now) {
   const cache = new Map<string, { value: WritingResult; until: number }>()
   let cooldown = 0
@@ -128,8 +128,8 @@ export function reusableWriter(now = Date.now) {
         }
         return { ...result, draft }
       } catch {
-        // One timeout should not disable unrelated chats. During a sustained
-        // outage pause new attempts, while still serving validated cache hits.
+        // One timeout shouldn't affect the next chat. After two failures, pause
+        // new calls but keep serving checked phrases from the cache.
         if (++failures >= 2) cooldown = now() + 15000
         throw Error('Writer unavailable')
       }

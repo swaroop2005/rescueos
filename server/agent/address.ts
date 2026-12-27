@@ -94,9 +94,9 @@ function partition(text: string) {
   return { label: text, request: prefix }
 }
 
-// Treat strong location evidence as field data. For example, "Sun Street"
-// is not a date and "UPI Centre" is not consent to switch payment modes.
-// A request without physical address details stays in the usual intent path.
+// "Sun Street" belongs on the shipping label. So does "UPI Centre".
+// Only use these words to infer a date or payment request when the
+// surrounding text doesn't identify a location.
 export function separateLocation(text: string, expecting?: AddressPart) {
   const parts = partition(text)
   const location =
@@ -118,9 +118,9 @@ export function separateLocation(text: string, expecting?: AddressPart) {
   return parts
 }
 
-// City comes from explicit address text or the shipment, never a PIN guess.
-// An unlabelled changed city must have a clear boundary. This keeps "Delhi
-// Public School" and "Mumbai Road" intact within other cities.
+// Use the city the customer gave us, or keep the one on the shipment.
+// A PIN alone can't tell us whether they moved. Keep "Delhi Public School"
+// and "Mumbai Road" intact when they appear in another city.
 const region =
   /^(?:andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal)$/i
 function splitLocality(text: string, current: string | undefined, hasPin: boolean) {
@@ -264,8 +264,7 @@ export function readAddress(raw: string, existing: AddressDraft, expect?: Addres
       else if (a.line1 && currentHouse.test(a.line1))
         a.line1 = a.line1.replace(currentHouse, (_, label: string) => label + number)
       else if (a.line1) {
-        // There is a number but its role is unclear. Ask for the line
-        // again instead of silently ignoring a requested correction.
+        // If we can't tell which number changed, ask for the address line again.
         delete a.line1
         a.house = number
       } else a.house = house.test(text) ? text : number

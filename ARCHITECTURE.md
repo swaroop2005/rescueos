@@ -1,6 +1,6 @@
 # RescueOS architecture
 
-A customer changes a proposed morning delivery to the evening. RescueOS must act on the last approved time, even if the courier saves the change and the response gets lost. The conversation, approval and courier evidence are separate records so an operator can check all three.
+If the customer switches from morning to evening and the courier’s reply gets lost, what should the operator do? Start with the last approved time. RescueOS stores the conversation, approval and courier receipt separately so the desk can check all three before anyone tries again.
 
 [Live desk](https://rescueos.swaroopchandraponnada999.workers.dev) · [Setup and test access](README.md) · [Detailed request sequence](docs/architecture.md) · [Verification](docs/verification.md)
 

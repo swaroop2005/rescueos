@@ -140,9 +140,8 @@ function relativeOffset(token: string) {
   }
   return 1
 }
-// Distinguish a stated absence from an offer. If there is a separate,
-// positive alternative, parse only that clause. Never carry the negative
-// window into a confirmation. Numeric dates and decimal times stay intact.
+// In "I'm away Monday, Tuesday works", keep Tuesday. Splitting on every
+// full stop would also break dates and times like 3.30.
 function availability(text: string) {
   const conditions =
     /\b(?:if(?! (?:possible|available|convenient)\b)|maybe|perhaps|might|possibly|not sure|let me (?:ask|check|think)|i need to check|probably|can't promise|only on condition|agar|shayad|dekhte hain)\b|शायद|अगर|पता नहीं|ஒருவேளை|தெரியவில்லை|நிச்சயமில்லை/u
@@ -167,17 +166,16 @@ function availability(text: string) {
       /\d{1,4}[/.-]\d{1,2}/.test(rest))
   return revised ? { candidate: rest, held: false } : { candidate: text, held: true }
 }
-// A day-of-month is meaningful in a scheduling dialogue. Match it against the
-// actual IST calendar, including a possible month/year change. A Sunday still
-// needs to be recognised so the caller can explain why it is unavailable.
+// Match "29" to the actual dates in India, even across New Year.
+// Recognise Sundays here so we can explain why they're unavailable.
 function calendarDay(number: string, now: number) {
   const dd = number.padStart(2, '0')
   const inWindow = [0, 1, 2, 3].map((n) => businessDate(now, n)).find((d) => d.endsWith('-' + dd))
   return inWindow ?? businessDate(now).slice(0, 8) + dd
 }
 
-// Only a compact reply about delivery qualifies as a bare day. Other numbers
-// can be prices, house numbers, exact times or private identifiers.
+// Only read a bare number as a day in a short scheduling reply. It could
+// also be a price, house number, exact time or private identifier.
 const calendarWords = new Set(
   `on the for in please pls plz come can could you deliver delivery it make that try i am free
   prefer would be better instead how about change to actually yes no but or and not
@@ -287,8 +285,8 @@ export function readTime(raw: string, now: number, scheduling = false) {
         : 'evening'
     times.push({ at: m.index, end: m.index + m[0].length, value })
   }
-  // Keep the unmodified words for consent. Numeric shorthand is used only by
-  // the decision engine, never to convert an uncertain message into a yes.
+  // Keep the original wording for consent. Expanding date shorthand must
+  // never turn a question into a confirmation.
   const exact = Boolean(text.match(exactTime))
   let extraNumber = false
   const implicit = scheduling && !held && periodCue.test(text)
@@ -345,9 +343,9 @@ export function readTime(raw: string, now: number, scheduling = false) {
     }
     return left + text.slice(cursor)
   }
-  // The only number allowed into a model request is a computed offset (0..3).
-  // The source digits never leave the server. Additional numbers, qualifications
-  // and location data fail closed. The generic vocabulary filter runs afterwards.
+  // The model can see a day offset from 0 to 3. Keep the original digits
+  // local. Extra numbers, qualifiers or location details stop the request
+  // before the vocabulary check.
   let calendar: { words: string; dayOffset: number } | undefined
   const one = dates[0]
   if (

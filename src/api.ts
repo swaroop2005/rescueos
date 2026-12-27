@@ -59,8 +59,8 @@ export async function request<T>(
   previous?: T,
 ): Promise<T> {
   const tag = (previous as { etag?: string } | undefined)?.etag
-  // A slow initial desk read can be retried safely. Keep the longer
-  // verification deadline for messages and writes, which must not be replayed.
+  // Retry a slow opening read quickly. A message or shipment change might
+  // already have gone through, so give the server time to verify it.
   const opening =
     data === undefined &&
     !previous &&
@@ -134,8 +134,8 @@ export function useLive<T>(path: string | undefined, seconds: number, retain = f
     return { ...result, data: undefined }
   return result
 }
-// Signal only that something changed. Each tab rechecks its own authorised
-// queries and receives a 304 for unchanged cases. No IDs or content cross tabs.
+// Tell other tabs to refresh without sharing IDs or chat text. Each tab
+// uses its own permissions and gets a 304 if nothing changed.
 const changes =
   typeof BroadcastChannel === 'function' ? new BroadcastChannel('rescueos') : undefined
 changes?.addEventListener('message', (e) => {

@@ -1,6 +1,6 @@
-// Paired behavioral probes. The setup and clock are identical on both sides.
-// The model sees only the same safe input that it receives in live chat.
-// These are authored examples for diagnosis, never a production accuracy estimate.
+// Run each example with the model on and off. Keep the clock, starting
+// state and input filters the same. We wrote these examples to find mistakes,
+// so their pass rate can't predict performance with new customers.
 import type { Lang } from '../shared/interpret'
 import { decide, initial, type Decision } from '../server/agent/engine'
 import { defaultPolicy } from '../server/agent/policy'

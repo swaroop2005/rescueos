@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { langs } from './language'
 
-// This is deliberately a closed vocabulary. Even the app cannot attach a
-// customer message, example, name, shipment, date or model instruction.
+// These four labels are the entire writing request. Reject extra fields
+// so a caller can't accidentally send the chat or a shipping address.
 export const replyTasks = [
   'availability',
   'day',
@@ -53,7 +53,7 @@ export const draftText = z
 export type DraftText = z.infer<typeof draftText>
 export const writingResult = z
   .object({
-    // A rejected reply still used tokens. Discard rejected content at the first boundary.
+    // Keep usage for rejected drafts, but discard their text.
     draft: draftText.nullable(),
     provider: z.enum(['gemma', 'qwen']),
     input: z.number().int().min(0).max(10000),

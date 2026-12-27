@@ -10,8 +10,8 @@ import { endpoint, configured, inference, hosted, hostWriter } from './hosted'
 import type { Lang, Analysis, AnalysisInput } from '../shared/interpret'
 import { reusableWriter } from '../server/agent/writer'
 
-// Optional for repeated pilot inputs. Only compare the already masked,
-// structured model arguments. Never deduplicate a customer's state or actions.
+// In replay mode we can reuse an answer to the same masked model request.
+// Every case still gets its own chat history and shipment actions.
 const reuseInputs = process.argv.includes('--reuse-inputs')
 const answers = new Map<string, Analysis>()
 let reusedInputs = 0
@@ -57,7 +57,7 @@ const name = (a: Action) =>
     reattempt: 'reattempt',
   })[a.kind]
 
-// Replay takes only the customer side and shipment context, without gold or IDs.
+// Keep the expected answer and the shipment ID out of the replay.
 async function replay({ language, reason_code, brand, city, customer_turns }: Input) {
   const info: CaseInfo = {
     reason: reason_code,
@@ -157,7 +157,7 @@ async function main() {
     const action = result.writes[0]
     const errors: string[] = []
     if (gold.action !== result.actual) errors.push('action')
-    // A correct POST followed by an unrelated question is not a resolution.
+    // A correct update can still leave the customer stuck on the next question.
     const target =
       (
         {

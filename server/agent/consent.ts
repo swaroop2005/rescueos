@@ -9,9 +9,9 @@ export function isAffirmative(text: string) {
   )
 }
 
-// These are complete restatements of the particular action under review.
-// They have no authority on their own. A separate affirmative must precede
-// the restatement, and every word in the reply must be accounted for.
+// Repeating a proposed action doesn't confirm it. Require an explicit
+// "yes" first and account for the rest of the reply so a correction
+// can't slip through as an approval.
 const restatement = {
   'payment-mode': [
     /^send (?:me )?(?:(?:a|the) )?(?:(?:upi|payment) )?link$/,

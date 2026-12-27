@@ -122,9 +122,9 @@ export async function list(ctx: Connection, a: Desk, f: Filters): Promise<ListRe
 }
 
 type SealedMessage = Omit<Message, 'text'> & { body: string }
-// Read the conversation and its dependent records at one PostgreSQL snapshot.
-// Otherwise an approval arriving between SELECTs could leave an old proposal
-// on screen beside a new receipt. Use text for bigint message IDs in JSON.
+// Read the conversation and receipt from one snapshot. An approval between
+// two reads could pair an old proposal with a new receipt. Send bigint IDs
+// as strings so the browser keeps every digit.
 const transcript = sql`coalesce((select json_agg(m) from (
   select id::text,body,sender,sent_at as at from rescue.messages
     where tenant=c.tenant and conversation=c.id order by messages.id desc limit 150
@@ -309,8 +309,8 @@ export async function profile(ctx: Connection, a: Desk) {
   return { admin: a.admin, policies, ...clock }
 }
 
-// Use a single snapshot for all cards. A reattempt request is a recovery proxy,
-// never proof of delivery. Negative dispositions remain outside the numerator.
+// Read all cards from one snapshot. Count a verified reattempt as a recovery.
+// Only a later delivery scan can tell us whether the parcel arrived.
 export async function snapshot(ctx: Connection, a: Desk, f: Pick<Filters, 'brand' | 'days'>) {
   const data = await ctx.db.one<Snapshot>(sql`
  with cohort as (

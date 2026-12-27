@@ -359,8 +359,8 @@ function Room({ id }: { id: string }) {
   const [view, open] = useState<Part>(null)
   const [sending, setPending] = useState<Message & { version: number }>()
   const [problem, setProblem] = useState('')
-  // Keep the version and message ID together on an ambiguous network failure.
-  // The server can acknowledge the original send or reject a stale confirmation.
+  // When a send times out, retry with the same message ID and case version.
+  // That lets the server spot a duplicate or reject an outdated approval.
   const retry = useRef<{ text: string; version: number; nonce: string } | null>(null)
   const latest = useRef<string>('')
   const scroll = useRef<HTMLDivElement>(null)
@@ -383,8 +383,8 @@ function Room({ id }: { id: string }) {
   const human = x.phase === 'human' || x.owner
   const send: Send = async (raw) => {
     const value = raw.trim()
-    // A slow address lookup or model request must never lock the customer
-    // out of STOP. Older completions cannot replace the new draft or state.
+    // STOP must work even while a PIN lookup or model call is pending.
+    // Ignore late replies so they can't restore the old draft.
     if (!value || (sending && (value !== 'STOP' || sending.text === 'STOP'))) return
     const attempt =
       retry.current?.text === value

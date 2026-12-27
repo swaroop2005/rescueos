@@ -1,5 +1,5 @@
-// Synthetic sandbox only. This runner exercises public judge routes, then
-// independently verifies the shipment instead of trusting the agent's words.
+// Use fictional shipments. Call the public judge routes, then read the
+// courier record directly to check what changed.
 import { strict as assert } from 'node:assert'
 import { scenarios, type Scenario } from '../evaluation/scenarios'
 import { TmsClient, TmsError, type Reserve } from '../server/tms/client'
@@ -99,8 +99,8 @@ async function main() {
     process.exitCode = 1
     return
   }
-  // Independent workspaces keep test customers separate. The client also
-  // observes Retry-After on reads when a sandbox key has a full minute.
+  // Use a separate sandbox tenant for each language. The client waits for
+  // Retry-After if a tenant reaches its request limit.
   let key = ''
   let reserve = standaloneReserve()
   let passed = 0

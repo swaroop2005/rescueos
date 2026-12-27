@@ -7,8 +7,8 @@ import { modelInput } from './understand'
 
 export type Reading = { ai?: Analysis; words?: string; unavailable?: boolean }
 
-// The previous question and a safe rendering of this utterance are the
-// only external input. No business decision is made at this boundary.
+// The interpreter gets filtered words and a summary of the last question.
+// The planner decides what the app can do with the answer.
 export async function listen(
   text: string,
   request: string,
@@ -18,8 +18,8 @@ export async function listen(
   tools: Tools,
 ): Promise<Reading> {
   if (!tools.analyze || prior.field || context === 'address') return {}
-  // Numeric messages normally stay local. Project only an unambiguous date
-  // onto an offset. Never remove arbitrary numbers and join the leftover words.
+  // Only a clear date can become a day offset. Dropping other numbers
+  // could turn a house number or price into a delivery request.
   const clock = readTime(request, tools.now, true)
   const input = modelInput(
     clock.calendar?.words ?? text,
@@ -53,9 +53,8 @@ type Signals = {
   privateAddress: boolean
   direct: boolean
 }
-// The model can disambiguate short code-switched replies.
-// Explicit choices and unambiguous scripts take precedence. Changing the
-// response language is never permission to bypass the brand policy.
+// The model helps with short replies that mix languages. Respect the
+// customer's choice and script, then check the brand's supported languages.
 export function replyLanguage(text: string, detected: Lang, hint: Observation | undefined) {
   if (
     !hint?.detected ||
@@ -92,9 +91,8 @@ const information = new Set<Move>([
   'address_help',
   'landmark_help',
 ])
-// Select a response plan from model semantics first. A local reading backs
-// up an unavailable or conflicted model and protects direct instructions.
-// No path here can approve, cancel or send a write.
+// Try the model's reading first. Use the local reading if it conflicts
+// with a clear instruction or the model is unavailable. This only picks a reply.
 export function answerPlan(
   request: string,
   field: State['field'],
@@ -107,8 +105,7 @@ export function answerPlan(
     /[?？]|\b(?:what|which|whose|why|how|does|mean|explain|kaise|kya|kis|kaun)\b|क्या|कैसे|किस|कौन|என்ன|எப்படி|யார்|எந்த/u.test(
       request,
     )
-  // Hypothetical actions belong to an explanation. A model can recognise
-  // the question even if the customer quotes a command inside it.
+  // "What happens if I return it?" needs an explanation. Leave the parcel alone.
   const conditional =
     /\b(?:if|suppose|assuming|whether|agar)\b|अगर|यदि|என்றால்|செய்தால்|அனுப்பினால்/u.test(request)
   const consequence =
@@ -125,8 +122,8 @@ export function answerPlan(
       (conditional || (consequence && hint?.goal === 'policy'))
     )
       return { move: predicted, source: 'model' }
-    // The model can turn a soft keyword match ("online", "return") into an
-    // explanation. A directed action, explicit slot or denial remains binding.
+    // "Is it safe to pay online?" mentions payment without asking to switch.
+    // Keep an explicit request, slot or refusal if the customer supplied one.
     if (!signals.instruction && !signals.schedule && !signals.direct) {
       return { move: predicted, source: 'model' }
     }
@@ -152,8 +149,8 @@ export function answerPlan(
   if (backup && backup !== 'request') return { move: backup, source: 'local' }
 }
 
-// "Pick the one at the very end" needs both an actual list and evidence
-// from this turn. A guessed day/slot from the model has no such authority.
+// "The last one" means the last option we actually showed.
+// Require a clue in the customer's reply before accepting a suggested choice.
 const choiceWords =
   /\b(?:first|second|third|fourth|middle|last|final|end|early|earliest|latest|late|sooner|soonest|earlier|later|pehla|pehli|dusra|doosra|akhri|aakhri|teesra|jaldi|aage|peeche)\b|पहला|पहली|दूसर|तीसर|आखिरी|अंतिम|जल्दी|முதல்|இரண்டா|மூன்றா|கடைசி|சீக்கிர/u
 export function resolveReference(

@@ -2,7 +2,7 @@
 
 [Demo](https://rescueos.swaroopchandraponnada999.workers.dev) · [Discovery](discovery.md) · [How to verify it](verification.md) · [Deployment](deployment.md)
 
-**Design question** — When the customer corrects “morning” to “evening” and the TMS drops its reply, which instruction did the courier actually receive? The product keeps the proposal, the customer's confirmation, the durable operation and the verified TMS event connected. The inbox exposes that chain in **View evidence**.
+The customer changes “morning” to “evening”. The courier saves the booking, but the reply never arrives. Open **View evidence** in the inbox to see what the customer approved, what RescueOS sent and what the courier recorded.
 
 ## One service for two channels
 
@@ -37,16 +37,18 @@ The demo tenant is the only one polled. [Evaluator intake](../server/db/intake.t
 
 ## What decides a turn
 
-1. Bind the sender to a tenant and case. STOP takes priority over takeover, processing and stale browser versions. Deduplicate browser submissions by nonce. The evaluation contract supplies only text, so each message is a new turn. Send them in order.
-2. [Claim](../server/db/conversations.ts) the next version, store the protected inbound message, and remove the reminder deadline. Release database locks before network work. A person taking over invalidates a late model result.
-3. [Interpret](../server/agent/engine.ts) the customer's current request. The courier reason determines the opening, never the final disposition. Amend a draft when the customer changes their mind. Keep independent goals in order. An explicit rejection of a proposal removes its authority.
-4. Extract sensitive address data locally. Check the six-digit PIN with the TMS. A valid-looking number can still be unserviceable. Validate an absolute date in Asia/Kolkata, today through day three, skipping Sundays. Ask again on ambiguity. Recheck the date at dispatch.
-5. Render a localised review in English, Hinglish, Hindi or Tamil. Require confirmation for each shipment change. One message can request an address correction, prepaid link and redelivery. That needs three reviews and three approvals. A prepaid request leaves payment pending.
-6. Commit the response only if the lease and version still match. A confirmed action is stored atomically with the state change and approval reference. A handoff, STOP or failed verification can prevent a stale success message even when a receipt must still be kept.
+1. Check who sent the message and which case they can access. STOP takes priority even if an operator has taken over or the browser is showing an old version. The browser reuses its message ID on retry. The judge API sends only text, so send those messages one at a time.
+2. [Claim the turn](../server/db/conversations.ts), store the encrypted message and clear the reminder deadline. Release the database locks before calling another service. If an operator takes over while the model is working, the late answer gets discarded.
+3. [Work out what the customer wants](../server/agent/engine.ts). The courier’s reason tells the assistant how to open the chat. The customer can dispute it, correct a draft or ask for several changes. Rejecting a draft cancels the chance to approve it.
+4. Parse addresses locally and check the six-digit PIN with the TMS. A PIN can look valid and still fall outside the delivery area. Convert “tomorrow” to an absolute date in India time. Offer today through the next three days, skipping Sundays. Ask if the date is unclear and check it again just before sending it to the courier.
+5. Show the change in English, Hinglish, Hindi or Tamil. If a customer asks to correct an address, switch to prepaid and book a visit, show each change separately and wait for three approvals. The payment stays pending until the customer pays.
+6. Save the reply only if this turn still owns the case and the version matches. Save each approved action, its approval reference and the new state in one transaction. Keep the receipt even if a takeover, STOP or failed verification prevents a success message.
 
-An unanswered chat gets one reminder, then moves to the desk. The default deadlines are 30 and 60 minutes from the opening. They are configurable pilot choices. Updating a policy also adjusts waiting chats, preserving any reminder already sent. Each tick handles up to 60 due cases, prioritising evaluator cases. A burst can delay both events. A late reminder always precedes the handoff. An operator can reply, close manually or hand control back. A confirmed final booking, return or conflicting new report requires manual review.
+If the customer stays silent, the default is one reminder 30 minutes after opening and a handoff at 60 minutes. Brands can change both times. Updating the policy also adjusts waiting chats, without repeating a reminder. Each scheduler run handles up to 60 cases, with evaluator cases first. A large backlog can delay both steps. The reminder always comes first.
 
-The location parser separates a shipping label from delivery instructions, so “Sun Street” cannot by itself choose Sunday. When the customer reports prior payment, receipt of the goods or a wrong recipient, [the coordinator](../server/agent/reconciliation.ts) clears pending approval and alerts the desk. The operator gets a [short next step](../shared/review.ts) based on the recorded claim. These claims do not verify the shipment.
+An operator can reply, close the case or hand it back. A confirmed final booking, a return or a conflicting report needs a person to review it.
+
+The address parser keeps “Sun Street” on the shipping label so “Sun” doesn’t select Sunday. If someone says they already paid, received the goods or have the wrong number, [the coordinator](../server/agent/reconciliation.ts) cancels the pending approval and alerts the desk. The operator sees [what to check next](../shared/review.ts). The courier record still needs verification.
 
 ## What the models can do
 

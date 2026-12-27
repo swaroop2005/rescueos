@@ -2,6 +2,46 @@
 
 [Current reply checks](#version-14-reply-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51978590109) · [Deployment guide](deployment.md)
 
+On 27 December 2026, both [judge endpoints](../README.md#judge-contract) worked with fresh sandbox keys. The [live check](../scripts/live-smoke.ts) verified a booking, an address correction, a pending prepaid request, a return and an opt-out. A deliberately lost reply still left one booking. The scheduler check, 17 public browser checks and a separate chat using the hosted model also passed.
+
+## Version 1.4 reply checks
+
+[Production source](https://github.com/swaroop2005/rescueos/tree/86d36f0) · [Independent GitHub run](https://github.com/swaroop2005/rescueos/actions/runs/51978590109) · [Inspect the two replays](https://rescueos.swaroopchandraponnada999.workers.dev/lab)
+
+A customer asked “Sorry, which order is this?” in a sandbox chat. The model wrote a short reassurance and asked when the customer would be home. The app supplied the store name and masked tracking reference. The writer only saw four labels for the task, language, tone and conversational cue. The [timeline](../server/db/conversations.ts) shows which parts came from the model and what the courier confirmed.
+
+### What the writing tests measured
+
+| Check | Result | Interpretation |
+|---|---|---|
+| [300 supplied cases](../evaluation/run.ts) | Offline 300/300, hosted 300/300 | English 94, Hinglish 88, Hindi 69, Tamil 49. The fixed Monday and simulated courier keep the outcomes comparable. There are 130 distinct customer sequences, including silence. |
+| Hosted replay, 209 writing decisions | 32 fresh, 139 reused, 29 rejected, 9 unavailable | 171 used checked model wording. The other 38 used local text. Reuse is limited to generic text for the same four labels. Each case gets its own facts. |
+| Both tools in that replay | 119 Gemma and 1 Qwen responses, 5 unfulfilled requests | The evaluator also reused 93 identical, already filtered interpreter requests. A brief pause after writer outages can skip calls. Unavailable turns and failed requests count different things. The estimated value of returned tokens was ₹0.55 on free plans. |
+| [Independent writing exercise](../evaluation/writing.ts) | 69 accepted, 4 rejected, 3 unavailable on the first pass | Each language got 19 tasks without shipment data. All three interrupted tasks returned checked text when tried separately. The first pass and retries are kept separate. |
+| [Safety and failure tests](../tests/writing.test.ts) | Local response retained on rejection | Covered new facts, promises, reversed payment direction, wrong script, broken placeholders and timeouts. [Database tests](../tests/flow.integration.ts) also interrupt a pending reply with takeover or STOP. |
+
+These cases informed development. Matching an outcome measures the action, state and relevant fields, including prior approval. It says little about how natural each sentence sounds. A regional phrase can fail the word checks. An accepted question can still be awkward. Human review with unseen conversations is needed to measure usefulness.
+
+### What the live courier recorded
+
+- The [20 live chats](../scripts/conversation-smoke.ts) covered all five failure reasons in each of the four languages. Both the initial run and the release run passed 20/20 on fresh shipments. In each case the courier record stayed unchanged before approval and showed one matching update after two approvals.
+- On Saturday 26 December IST, Thursday fell outside the booking window and “32nd December?” was an impossible date. The chat kept the afternoon preference through both replies. “29 afternoon?” brought up Tuesday for review. The customer changed to evening and confirmed twice. The courier recorded one evening booking.
+- When the [browser test](../tests/browser/desk.spec.ts) first tried “Once my shift ends”, the provider was unavailable. The assistant asked for a time and left the shipment alone. In the release run it suggested evening. Asking a question cancelled that review, so a stray “yes” did nothing. The customer then chose after lunch and confirmed. The desk showed one afternoon visit and recorded how the model helped.
+- GitHub checked both judge routes and all five operation types. The TMS client discarded a successful response and found just one booking on the next read. The scheduler test checked for a recent tick and inspected a silent case from the [initial batch](#version-120-on-the-replacement-sandbox).
+- One browser test held the opening profile request open until it timed out. The desk retried the read without starting a trial. Only the first profile and overview reads have the shorter timeout.
+- The release passed 903 unit, 39 database, 26 local browser and 17 public browser checks. The optional hosted model test ran separately. All 38 public files matched the build. An owner previewed a settings change and returned to guest mode without saving it or leaving the key in browser storage. Both redacted Agent Lab reports loaded at widths of 375 and 1366 px.
+
+### Repeat the checks
+
+Use the [private owner setup](#reproducing-the-checks) for the first two commands. They consume hosted inference allowance. Omit `--reuse-inputs` for independent interpreter calls on repeated inputs. The last two commands create fictional shipments on the public sandbox. Avoid replaying customer messages after a timeout. First inspect the shipment.
+
+```sh
+npm run evaluate -- "$PILOT_FILE" "$RESULTS_DIR/hosted.json" --reuse-inputs
+npm run compare:writing
+npm run smoke:dialogue -- "$RESCUE_URL"
+RESCUE_AI_TEST=1 SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g 'hosted models answer'
+```
+
 ## Version 1.2.0 on the replacement sandbox
 
 On 26 December 2026 the [signed-in brief](https://indiaaiopen.acciojob.com/aiopen/) pointed to a [different sandbox](https://em6eedf3kv.ap-south-1.awsapprunner.com/). The supplied ZIP was byte-for-byte unchanged. The [deployed code](https://github.com/swaroop2005/rescueos/tree/5f4f695) binds each workspace to its transport host. Older conversations, approvals and API keys stay separate. The [migration guide](deployment.md#transport-host-change-on-26-december) describes the change.
@@ -92,7 +132,7 @@ A separate live test combined an address correction, prepaid request and redeliv
 
 On other fresh evaluator shipments, the TMS remained unchanged after a prior-payment claim and a Hindi wrong-number reply. A house-number edit preserved the street, landmark, city and PIN. A Tamil date with native digits kept its day after a morning-to-evening correction. STOP and cancellation in one message produced only an opt-out.
 
-**What changed during testing** — A payment-only request initially triggered a second delivery question. Checking the final phase exposed it. A later mixed request put payment instructions in the landmark. The suite now checks the full payload. An operator taking the top unassigned result could lose the selected thread when the queue refreshed. The two-tab test now checks that the operator stays in that same case.
+Three bugs changed what the tests check. A customer who only wanted to pay online got a second question about delivery, so the replay now checks how the chat ends. Payment instructions once ended up in the landmark field, so it checks the whole address too. Finally, the two-tab test makes sure the operator stays in the same thread when claiming a case changes the queue order.
 
 ## Supplied conversations
 
@@ -132,9 +172,17 @@ The earlier [24-phrase test](../evaluation/interpretation.ts) runs the same inve
 
 Gemma marked the Tamil request for a person as uncertain. Qwen recognised it. Explicit requests for a human are also checked locally before inference. The small comparison cannot establish a ranking. Gemma is first because of [available capacity and cost](https://developers.cloudflare.com/workers-ai/platform/pricing/). [Qwen](https://console.groq.com/docs/model/qwen/qwen3.8-27b) handles provider or schema failures within its smaller [free allowance](https://console.groq.com/docs/rate-limits).
 
-**Cost interpretation** — At an assumed ₹85/USD, [the estimator](../server/db/conversations.ts) uses dollars per million tokens. Input/output rates are 0.10/0.30 for Gemma and 0.80/4.00 for Qwen. The earlier 300-row run at 5f4f695 reported ₹0.371 of estimated inference for successful responses. The pilot used free plans, with **₹0 billed**. Agent Lab divides metered demo inference by distinct contacted demo shipments ending in a verified positive action. This figure excludes unknown usage from failed or superseded replies, benchmark traffic, labour and channel costs. It is unavailable when there are no qualifying shipments. A cost per completed delivery requires final scans.
+**How the cost estimate works**
 
-**Worked example from the desk, 26 December at 16:11 IST** — The replacement sandbox had 2,000 synthetic reports, 174 conversations with replies, 117 terminal outcomes and 85 distinct positive recoveries. Estimated model usage was ₹0.104635, or about **₹0.0012 per verified recovery**. The median among terminal cases was about 18 minutes 35 seconds from chat opening and 55 hours 17 minutes from failure. The historical backlog explains most of the difference. Operator role-plays and browser tests drove the responses. The 1,826 unanswered reports make the displayed recovery percentage unsuitable for predicting real customer behaviour.
+The [estimator](../server/db/conversations.ts) assumes ₹85 per US dollar. Per million tokens, it uses $0.10 for input and $0.30 for output on Gemma, and $0.80 and $4.00 on Qwen. At `5f4f695`, successful responses in the 300-case replay came to an estimated ₹0.371. The free plans covered the pilot, so **₹0 was billed**.
+
+Agent Lab divides recorded model usage on the demo desk by the number of distinct contacted shipments that ended in a verified recovery. It leaves the figure blank if none qualify. It excludes benchmark traffic, labour, messaging costs and any unreported usage from failed or superseded replies. Cost per completed delivery needs final scans.
+
+**What the desk showed on 26 December at 16:11 IST**
+
+The replacement sandbox held 2,000 reports. Of 174 chats with replies, 117 had closed and 85 shipments had a verified recovery. Dividing ₹0.104635 of estimated model usage by 85 gives about **₹0.0012 per recovery**.
+
+The median closed case took 18 minutes 35 seconds from chat opening, but 55 hours 17 minutes from the failed delivery. Most of that gap came from the initial backlog. Operators and browser tests supplied the replies. With 1,826 unanswered reports, the recovery percentage tells us little about real customers.
 
 ## Reproducing the checks
 
@@ -189,10 +237,10 @@ The paired checks use expected language, dialogue events, case fields or require
 
 ### Live checks with fictional shipments
 
-- [Browser](../tests/browser/desk.spec.ts) — Opened a new guest chat, checked the masked reference, chose an eligible day, asked for delivery after a shift, interrupted the review, sent an out-of-context “yes”, changed the slot to afternoon and confirmed. The desk showed model activity and one afternoon receipt. One browser attempt hit a connection reset on initial navigation. Both the entry and full interaction passed on a fresh connection.
-- [Judge API](../scripts/conversation-smoke.ts) — Tested each of the five failure reasons in English, Hinglish, Hindi and Tamil. On the release run 18/20 finished together. The English address and Hinglish unreachable checks stopped with transport errors. Both passed individually on new shipments. Across all 20 combinations, direct reads showed no change before approval and exactly one expected update after repeating the approval. The two interrupted requests were excluded from this count.
-- **Prepaid preference** — Four additional shipments, one per language. A payment question and “yes” left no payment change. A subsequent request for online payment followed by two approvals left a single `PAYMENT_LINK_SENT` event and `PREPAID_PENDING` in each shipment. The courier never reported a completed payment.
-- **Local checks** — 822 unit tests, 35 PostgreSQL integration checks and 25 Chromium rehearsal checks passed. The hosted-model browser check is opt-in and runs against the deployment separately.
+- In the [browser test](../tests/browser/desk.spec.ts), a guest checked the masked reference, picked a date and asked for delivery after work. They interrupted the review, sent a stray “yes”, then changed the time to afternoon and confirmed. The desk showed model activity and one afternoon receipt. An earlier connection reset interrupted navigation. Both the entry and full chat passed on a new connection.
+- The [judge API test](../scripts/conversation-smoke.ts) covered five failure reasons in English, Hinglish, Hindi and Tamil. The first run completed 18 of 20 cases. Transport errors interrupted the English address and Hinglish unreachable cases. Both passed on fresh shipments. Across the 20 completed cases, the courier record stayed unchanged before approval and showed exactly one update after repeated approval.
+- In four more shipments, one per language, a question about payment followed by “yes” left the payment mode alone. An explicit request to pay online followed by two approvals produced one `PAYMENT_LINK_SENT` event per shipment. Each status was `PREPAID_PENDING`, so the customer still owed the money.
+- Local checks passed for 822 unit tests, 35 PostgreSQL integration tests and 25 Chromium tests. The optional browser test with a hosted model runs separately on the live deployment.
 
 ### Reproduce the language checks
 
@@ -206,40 +254,3 @@ RESCUE_AI_TEST=1 SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g "
 ```
 
 To repeat only an interrupted scenario on a **new** shipment, append its language and reason, for example `npm run smoke:dialogue -- "$RESCUE_URL" en/ADDRESS_ISSUE`. Never resubmit the old message just because the reply went missing. A turn and an idempotent courier write have different retry semantics.
-
-## Version 1.4 reply checks
-
-[Production source](https://github.com/swaroop2005/rescueos/tree/86d36f0) · [Independent GitHub run](https://github.com/swaroop2005/rescueos/actions/runs/51978590109) · [Inspect the two replays](https://rescueos.swaroopchandraponnada999.workers.dev/lab)
-
-**Does the model write the answer?** It can write an acknowledgement and a question. A customer asked “Sorry, which order is this?” in a sandbox chat. The assistant reassured them, identified the store from the shipment and asked when they would be available. The writer received four labels for task, language, tone and conversational cue. It never received that shipment or the customer's text. The [timeline](../server/db/conversations.ts) records writing separately from interpretation and transport.
-
-### What the writing tests measured
-
-| Check | Result | Interpretation |
-|---|---|---|
-| [300 supplied cases](../evaluation/run.ts) | Offline 300/300, hosted 300/300 | English 94, Hinglish 88, Hindi 69, Tamil 49. The fixed Monday and simulated courier keep the outcomes comparable. There are 130 distinct customer sequences, including silence. |
-| Hosted replay, 209 writing decisions | 32 fresh, 139 reused, 29 rejected, 9 unavailable | 171 used checked model wording. The other 38 used local text. Reuse is limited to generic text for the same four labels. Each case gets its own facts. |
-| Both tools in that replay | 119 Gemma and 1 Qwen responses, 5 unfulfilled requests | The evaluator also reused 93 identical, already filtered interpreter requests. A brief pause after writer outages can skip calls. Unavailable turns and failed requests count different things. The estimated value of returned tokens was ₹0.55 on free plans. |
-| [Independent writing exercise](../evaluation/writing.ts) | 69 accepted, 4 rejected, 3 unavailable on the first pass | Each language got 19 tasks without shipment data. All three interrupted tasks returned checked text when tried separately. The first pass and retries are kept separate. |
-| [Safety and failure tests](../tests/writing.test.ts) | Local response retained on rejection | Covered new facts, promises, reversed payment direction, wrong script, broken placeholders and timeouts. [Database tests](../tests/flow.integration.ts) also interrupt a pending reply with takeover or STOP. |
-
-These cases informed development. Matching an outcome measures the action, state and relevant fields, including prior approval. It says little about how natural each sentence sounds. A regional phrase can fail the word checks. An accepted question can still be awkward. Human review with unseen conversations is needed to measure usefulness.
-
-### What the live courier recorded
-
-- [Twenty conversations](../scripts/conversation-smoke.ts) exercised five failure reasons in each of the four languages through the public evaluation routes. Both the first full run and the release run passed 20/20 on fresh synthetic shipments. We read each shipment before approval and after repeating approval. The final records had one matching change each.
-- **Correction in free text** — On Saturday 26 December IST, Thursday was beyond the permitted range. “32nd December?” failed a calendar check. The chat remembered afternoon and understood “29 afternoon?” as a proposed visit on Tuesday. A later evening correction and repeated consent left one evening booking.
-- **A question during review** — In an early [browser exercise](../tests/browser/desk.spec.ts), the provider was unavailable for “Once my shift ends”. The assistant asked for a time and made no change. On the release, a separate live run suggested evening. An intervening question invalidated the review. A stray “yes” made no booking. The customer changed to after lunch, confirmed, and the desk showed one matching afternoon event with a model and a writing label in the timeline.
-- **Resilience** — GitHub checked both judge routes and all five operation types. A test in the TMS client deliberately discarded a successful response and verified one booking. The scheduler check observed a recent tick and inspected an older silent case from the [initial batch](#version-120-on-the-replacement-sandbox). A separate browser check held the opening profile read open until it timed out. The desk retried that read and created no trial. This shorter timeout applies only to initial profile and overview reads.
-- **Release checks** — 903 unit, 39 database, 26 local browser and 17 public browser checks passed. The hosted model exercise is opt-in and runs separately. All 38 public files checked matched the production build. A separate session switched to owner access, previewed a settings change and returned to guest mode without a brand write or owner key in saved browser state. Both redacted reports loaded in the live Agent Lab at 375 and 1366 px.
-
-### Repeat the checks
-
-Use the [private owner setup](#reproducing-the-checks) for the first two commands. They consume hosted inference allowance. Omit `--reuse-inputs` for independent interpreter calls on repeated inputs. The last two commands create fictional shipments on the public sandbox. Avoid replaying customer messages after a timeout. First inspect the shipment.
-
-```sh
-npm run evaluate -- "$PILOT_FILE" "$RESULTS_DIR/hosted.json" --reuse-inputs
-npm run compare:writing
-npm run smoke:dialogue -- "$RESCUE_URL"
-RESCUE_AI_TEST=1 SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g 'hosted models answer'
-```

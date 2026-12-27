@@ -73,8 +73,8 @@ function hint(x: CaseListItem) {
   if (x.phase === 'syncing') return 'Checking the TMS'
   return x.reminded ? 'Reminder sent' : 'Waiting for a reply'
 }
-// Retain a draft only while the inbox is mounted. Reuse its nonce if the
-// operator retries after a connection drops. Never put the text in storage.
+// Keep unsent text in memory only while the inbox is open. Retry with
+// the same ID so a dropped reply can't send the message twice.
 type Drafts = Map<string, { text: string; nonce: string }>
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
@@ -148,8 +148,8 @@ function Thread({
   }, [mine, terminal])
   async function act(which: string) {
     if (busy) return
-    // The first desktop result is implicitly selected. Pin it before a
-    // takeover removes it from the unassigned queue or the team reorders it.
+    // Taking over a case removes it from the unassigned queue. Pin the
+    // selected case first so the operator doesn't land in the next chat.
     pin()
     setPending(which)
     warn('')

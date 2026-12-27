@@ -1,9 +1,9 @@
 import { langs, type Lang } from './language'
 import type { ReplyTask } from './reply'
 
-// Each row is English, Hinglish, Hindi, Tamil. The model writes a sentence,
-// never a selection from a list of sentences. Check every word against the
-// specific job, including when a provider returns well-formed JSON.
+// Each row lists words in English, Hinglish, Hindi and Tamil, in that order.
+// A draft can be valid JSON and still ask the wrong question, so check
+// the words against the task the app chose.
 type Words = [string, string, string, string]
 const common: Words = [
   "a the an this that these those one i i'd i'm me my we us our you you'd you're your yours it it's is are was would will do does could can may shall should might which what when how where if for to at on in of from with then or and by as out be being please just kindly like prefer preferred want wish need best better good right okay ok well most more suitable work works fit suits suit convenient convenience comfortable easiest possible fine ideal available choose pick use go ahead help let know tell share give have try again next different another instead rather delivery deliver attempt reschedule make change any so still also provide using get",

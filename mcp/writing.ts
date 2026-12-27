@@ -1,7 +1,7 @@
 import type { ReplyInput, ReplyTask } from '../shared/reply'
 
-// Only these instructions can enter the writing prompt. The earlier model's
-// output, the original chat and local fact blocks never enter this request.
+// Build the writing prompt from fixed labels. Keep the original chat,
+// shipment details and the interpreter's output out of this request.
 const tasks: Record<ReplyTask, string> = {
   availability: 'Ask which day and time suit them for delivery. Mention both day and time.',
   day: 'Ask which day or date works for them. The app shows dates separately. Do not ask about time.',

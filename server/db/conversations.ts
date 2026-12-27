@@ -5,8 +5,8 @@ import type { Loaded } from './case'
 import { scope, type Connection } from './intake'
 import { sql } from './client'
 
-// Record input and claim the right to answer in a single statement. A takeover
-// or STOP changes the version and invalidates a model call already in progress.
+// Save the message and claim the turn together. If someone takes over or
+// sends STOP during the model call, the new version blocks the late reply.
 export async function claim(
   ctx: Connection,
   row: Loaded,
@@ -38,8 +38,8 @@ export async function claim(
 }
 export type Claim = NonNullable<Awaited<ReturnType<typeof claim>>>
 
-// List-price estimate in INR, not a bill. Token rates and FX assumption are
-// documented in the evaluation report. Both inference accounts are on free plans.
+// Estimate the value of tokens in rupees, even on the free plans.
+// See docs/verification.md for the per-million rates and exchange rate.
 export function cost(a: Pick<Analysis, 'provider' | 'input' | 'output'>) {
   const [input, output] = a.provider === 'gemma' ? [0.1, 0.3] : [0.8, 4]
   return ((a.input * input! + a.output * output!) * 85) / 1_000_000

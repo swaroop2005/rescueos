@@ -2,9 +2,9 @@ import { langs } from '../shared/language'
 import { replyTasks, type ReplyInput } from '../shared/reply'
 import { configured, hostWriter, inference } from './hosted'
 
-// A separate probe of the deployed private writer. One fresh response per
-// task and language, never a customer record. This measures acceptance, not
-// truth, customer satisfaction or the correctness of a courier action.
+// Ask the writer for one fresh reply per task and language using only labels.
+// This measures how often drafts pass the checks. People still need to judge
+// how the replies sound.
 async function main() {
   if (!configured) throw new Error('Owner endpoint required')
   const examples = process.argv.includes('--examples')

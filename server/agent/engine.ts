@@ -290,7 +290,7 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
   const respond = (move: Exclude<Move, 'request'>) => {
     delete s.proposal
     s.uncertain = 0
-    // A recap is informational, even when the previous request was complete.
+    // A customer asking for a recap hasn't approved the draft.
     if (move === 'repeat' && prior.proposal) move = 'status'
     s.about = move
     const calendar = move === 'dates' || move === 'slots'
@@ -375,7 +375,7 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
     const d = retry()
     return { ...d, event: 'Redirected to delivery', outcome: 'redirect' }
   }
-  // A bare confirmation has authority only while the current version is on screen.
+  // "Yes" applies only to the proposal currently under review.
   const yes = isAffirmative(t),
     no = command(t).no
   if (prior.proposal && (yes || acceptsProposal(t, prior.proposal, now))) {
@@ -439,8 +439,8 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
     )
   }
   delete s.proposal
-  // The language layer interprets eligible turns before routing or business
-  // rules. Addresses, sensitive data and direct yes/no stay local.
+  // Ask the model for a reading before choosing a response.
+  // Keep addresses, sensitive details and direct answers like "yes" local.
   const context =
     s.focus ??
     (info.reason === 'ADDRESS_ISSUE'
@@ -554,9 +554,8 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
     interpretation = 'Question interpreted'
     return respond('order_info')
   }
-  // The model can recognise a topic in a follow-up without any new instruction.
-  // Never revive a stale draft from that topic. A status check can lead to
-  // a new review, but no answer to it can execute the prior operation.
+  // "Is it booked?" asks about the last proposal. A later "yes" must wait
+  // until the customer sees a fresh review.
   if (
     prior.proposal &&
     !checked.explicit &&
@@ -574,8 +573,8 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
     !intent.refuse &&
     !intent.wanted
   ) {
-    // The customer may still want a family member's order. Make return a
-    // proposal and give a clear alternative. Only the next explicit assent acts.
+    // A relative may have placed the order. Offer to keep it as well as
+    // return it, and wait for the customer to choose.
     s.disputed = true
     s.focus = 'return'
     s.queue = []
@@ -691,8 +690,7 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
     const issue = s.date ? dateIssue(s.date, now) : time.invalid ? 'range' : undefined
     if (!s.date || issue) {
       delete s.date
-      // After another invalid date, preserve the time explicitly and offer
-      // a simpler way to answer. Don't keep asking the same question.
+      // If another date fails, keep the time and offer a simpler way to answer.
       const last = prior.offered?.kind === 'day' ? prior.offered : undefined
       const hint = last && issue ? (last.hint ? 'help' : 'number') : undefined
       const ask = result(

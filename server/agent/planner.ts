@@ -6,8 +6,8 @@ import { interests } from './understand'
 import { businessDate, mentionsWindow, readTime } from './time'
 import { answerPlan, resolveReference, type Reading } from './interpretation'
 
-// The external model has already returned (or failed). This module checks
-// its reading against local facts. It cannot call a courier or grant consent.
+// Check the model's suggestion against the chat. The planner can propose
+// a change, but only the customer can approve it.
 type Turn = {
   text: string
   request: string
@@ -99,9 +99,8 @@ function factsFor(
     shouldReadAddress,
   }
 }
-// A question can itself be a preference. The method must be named locally
-// and the customer must be asking to use it. Questions about safety, meaning
-// or consequences leave payment mode alone, even if inference fails.
+// "Can I pay online?" can express a preference. "Is it safe to pay online?"
+// only asks for information. Check the customer's own words in either case.
 function proposesMethod(text: string) {
   const abstract =
     /\b(?:what|how|why|safe|secure|security|risk|explain|mean|if|would happen|kaise|matlab|agar)\b|अगर|कैसे|क्यों|सुरक्षित|எப்படி|என்ன|என்றால்|பாதுகாப்பு/u
@@ -128,8 +127,8 @@ export function checkReading(reading: Reading, turn: Turn) {
   let interpretation: Decision['interpretation'] = reading.unavailable
     ? 'Local fallback'
     : undefined
-  // Models sometimes label both a preference and a request to list options as
-  // "slots". A grounded answer to the last question has precedence over a menu.
+  // The model can label both "Which slots?" and "Evening, please" as slots.
+  // If the customer picked a time, keep it instead of showing the menu again.
   const preference = Boolean(
     picked ||
     grounded ||
@@ -197,8 +196,8 @@ export function checkReading(reading: Reading, turn: Turn) {
   const requestedDay = time.date.value ?? (implicitTime ? prior.date : undefined)
   const differentDay =
     requestedDay && hint?.day != null && businessDate(now, hint.day) !== requestedDay
-  // Record the *kind* of model intervention for handover. A mismatched
-  // suggestion never replaces the customer's extracted selection.
+  // Show the operator how the model helped. Keep the customer's choice
+  // when the model suggests something different.
   if (hint) {
     const primary = intent.refuse
       ? 'return'
@@ -231,8 +230,8 @@ export function checkReading(reading: Reading, turn: Turn) {
   if (combined && hint?.move === 'order_info') interpretation = 'Question interpreted'
   if (reference && !explicitPosition) interpretation = 'Choice interpreted'
 
-  // "After work" can invite a suggested window, never an automatic booking.
-  // An unclear suggestion must not silently retain an earlier slot.
+  // "After work" can suggest a new slot for review. If the time is unclear,
+  // ask again so the old slot doesn't carry over.
   const revisitSlot = Boolean(
     implicitTime &&
     !time.slot.value &&

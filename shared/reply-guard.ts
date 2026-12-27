@@ -42,8 +42,8 @@ const core: Record<ReplyTask, RegExp[]> = {
     /parcel|order|package|पार्सल|ऑर्डर|பார்ச/u,
   ],
 }
-// The placeholder is opaque. The application substitutes one freshly checked
-// fact only after validation and never sends the replacement back to a model.
+// The writer sees [VISIT] or [SLOT]. The app fills in the real value
+// after this check.
 export function marker(task: ReplyTask) {
   return task === 'visit' ? '[VISIT]' : task === 'day_for_slot' ? '[SLOT]' : undefined
 }
@@ -95,7 +95,7 @@ export function checkDraft(input: ReplyInput, value: unknown): DraftText | null 
   const parts = words.split(' ')
   if (parts.length < 2 || parts.length > 23 || /(?:^| )(\S+) \1(?: |$)/u.test(words)) return null
   if (language === 'hinglish' && !mixed.test(words)) return null
-  // A declarative pause may invite a future reply. It cannot promise a visit.
+  // A pause can ask the customer to reply later. It can't promise a visit.
   if (
     task === 'pause' &&
     /\b(?:attempt|delivery|deliver|i|we|reschedule|main|hum)\b|डिलीवरी|डिलिवरी|प्रयास|डिलीवर|டெலிவரி|விநியோக|வருவ/u.test(
@@ -111,8 +111,8 @@ export function checkDraft(input: ReplyInput, value: unknown): DraftText | null 
     !/^when\b.*\bavailable\b/u.test(words)
   )
     return null
-  // Asking to switch *back* to COD, send money, or pay the agent would
-  // reverse the locally approved request even if every word looked harmless.
+  // Even a sentence made of allowed words could ask for money or switch
+  // the customer back to cash. Check who pays whom and by which method.
   if (task === 'check_payment' || task === 'payment_choice') {
     if (
       /\b(?:tell|give|provide|share|bhej|bata\w*|naam)\b|भेज|बता|பெயர்|அனுப்ப|பகிர|சொல்ல/u.test(words)

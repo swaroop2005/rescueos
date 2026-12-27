@@ -11,7 +11,7 @@ import type { Connection } from './db/intake'
 import { client } from './tms/limit'
 import { sql } from './db/client'
 
-// Separate private bindings must never share cached prose or outage state.
+// Keep each binding's cached replies and retry timer separate.
 const writers = new WeakMap<PrivateBinding, ReturnType<typeof reusableWriter>>()
 function writerFor(binding: PrivateBinding) {
   let reuse = writers.get(binding)
@@ -23,9 +23,9 @@ function writerFor(binding: PrivateBinding) {
 }
 const messages = (text = '') => ({ messages: text ? [{ text }] : [] })
 
-// Withdraw consent even during inference or a human takeover. Lock this contact's
-// conversations in a consistent order, then commit the inbound turn, suppression
-// and durable opt-out action together. The TMS call happens after COMMIT.
+// STOP applies to every chat for this contact, even during a takeover.
+// Lock those chats in the same order each time. Save the message, suppression and
+// pending opt-out together before calling the TMS.
 async function withdraw(
   ctx: Connection,
   current: Loaded,
@@ -62,24 +62,23 @@ export async function turn(
   const row = await load(ctx, id, access)
   if (row.suppressed || row.phase === 'opted_out') return messages()
   if (isOptOut(text)) return withdraw(ctx, row, access, text, source)
-  // Older links cannot reopen a previously resolved attempt. Contact
-  // withdrawal above is still honoured across every shipment for this contact.
+  // Check STOP first so it still works from an old link.
   if (row.superseded) return messages()
   const alreadyReceived = async () =>
     source &&
     ctx.db.one(
       sql`select 1 from rescue.messages where tenant=${row.tenant} and conversation=${id} and source_id=${'in:' + source}`,
     )
-  // Confirm only the proposal visible in the tab that sent this response.
-  // An identical source nonce denotes a network retry. STOP always wins.
+  // A second tab may have changed the proposal since this one loaded.
+  // A retry of a message we already saved can return quietly.
   if (expectedVersion !== undefined && row.version !== expectedVersion) {
     if (await alreadyReceived()) return messages()
     throw new KnownError('REFRESH_CASE', 409)
   }
   if (row.leased) throw new KnownError('TURN_IN_PROGRESS', 409)
   if (row.phase === 'closed') return messages()
-  // An unqualified repeat must neither book again nor interrupt reconciliation.
-  // Corrections and questions still pause automation for the operator below.
+  // If the booking is done or we're checking it, ignore a second "yes".
+  // A correction or question still needs the operator's attention.
   if ((row.phase === 'resolved' || row.phase === 'syncing') && command(normalize(text)).yes)
     return messages()
   const lock = await claim(

@@ -42,8 +42,8 @@ const positionWords = [
   /^(?:fourth|4th|chautha|चौथा|चौथी|நான்காவது)$/u,
   /^(?:last|final|aakhri|akhri|आखिरी|अंतिम|கடைசி)$/u,
 ]
-// Resolve an ordinal against the choices actually shown. The normal date
-// validator still runs, so yesterday's first option cannot move to today.
+// Resolve "the second one" against the list the customer saw.
+// Recheck the date in case the list stayed open past midnight.
 export function position(text: string, offered: State['offered']) {
   if (!offered) return
   const word = trim(text)
@@ -63,8 +63,8 @@ export function position(text: string, offered: State['offered']) {
   return { slot: slots.at(at) }
 }
 
-// Recognise common non-transactional speech even without inference. The
-// classifier below only routes questions. It cannot create an instruction.
+// When the model is offline, we can still answer common questions here.
+// Only the booking flow can change a shipment.
 export function fallbackMove(text: string, field?: State['field']): Move | undefined {
   const t = trim(text)
   if (

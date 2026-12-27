@@ -197,8 +197,8 @@ export class TmsClient {
       throw new TmsError('SHIPMENT_UNVERIFIED', 502)
     return status
   }
-  // Reuse the operation UUID even after a process crash. A lost successful
-  // response is recovered with a GET, not a second independently keyed action.
+  // The courier may have saved a booking even if its reply never arrived.
+  // Read it back first. Reuse the same operation ID even after a restart.
   async apply(
     awb: string,
     action: Action,
@@ -213,9 +213,9 @@ export class TmsClient {
         throw new TmsError('CONFLICT', 409)
       return found
     }
-    // A courier or another operator may already have closed this shipment
-    // since the opening. Do not overwrite or count their work as a rescue.
-    // STOP still goes through immediately, even on a closed order.
+    // Someone else may have closed the shipment since we opened the chat.
+    // Leave their change alone and keep it out of our recovery count.
+    // STOP still applies to a closed order.
     if (options.recovering || action.kind !== 'opt-out') {
       const done = await verify()
       if (done) {

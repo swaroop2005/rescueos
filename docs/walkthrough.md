@@ -1,6 +1,6 @@
 # RescueOS · 20-minute walkthrough
 
-**00–03 min · Discovery and scope**
+**00 to 03 min · Discovery and scope**
 
 [Open RescueOS](https://rescueos.swaroopchandraponnada999.workers.dev) · [Source](https://github.com/swaroop2005/rescueos) · [Discovery note](discovery.md) · [Verification](verification.md)
 
@@ -8,7 +8,7 @@
 
 ## Start with a real decision
 
-A non-delivery report, or NDR, says an attempt failed. The courier might have met a relative or written down the wrong reason. The 40-person desk calls customers from a spreadsheet and reaches about 35%. Each return costs the brand ₹150–200. First verify what the customer actually wants.
+A non-delivery report, or NDR, says an attempt failed. The courier might have met a relative or written down the wrong reason. The 40-person desk calls customers from a spreadsheet and reaches about 35%. Each return costs the brand ₹150 to ₹200. First verify what the customer actually wants.
 
 Of 2,000 failures, 757 were unreachable, 462 had address issues and 266 were refusals. With 613 language preferences missing, customers need a language switch and an easy route to a person.
 
@@ -27,7 +27,7 @@ Existing NDR products already automate outreach. Show how an operator can challe
 
 # A customer changes their mind
 
-**03–08 min · Live chat, correction and takeover**
+**03 to 08 min · Live chat, correction and takeover**
 
 Open [the live workspace](https://rescueos.swaroopchandraponnada999.workers.dev) in guest mode. Use fictional details. **Operator → Demo guide** has the steps.
 
@@ -56,7 +56,7 @@ If a change is pending, leave the original operation alone. Show **Unverified wr
 
 # Where the AI fits
 
-**08–13 min · Code and privacy**
+**08 to 13 min · Code and privacy**
 
 Open [a new rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1). Choose **Unreachable** in English. For each message, explain what the customer meant, what the program knows and whether the courier changed anything.
 
@@ -80,7 +80,7 @@ Open [a new rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1
 
 # When a booking goes wrong
 
-**13–17 min · Lost responses and incident response**
+**13 to 17 min · Lost responses and incident response**
 
 ## Walk one operation through the system
 
@@ -103,7 +103,7 @@ Identify the failing step. A wrong proposal points to parsing or stale state. A 
 
 # Measuring the pilot
 
-**17–20 min · Evidence, trade-offs and week one**
+**17 to 20 min · Evidence, trade-offs and week one**
 
 Open **Overview → Pilot scorecard**. Separate inherited backlog from new failures. The opening is available in a web chat. Only a reply demonstrates customer engagement. A handoff stays open.
 
