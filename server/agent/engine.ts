@@ -93,7 +93,7 @@ export type Decision = {
     | 'Local fallback'
 }
 export function initial(info: CaseInfo, language?: string | null): State {
-  const desired = preferred(language)
+  const desired = language?.trim() ? preferred(language) : info.policy.languages[0]!
   return {
     lang: info.policy.languages.includes(desired) ? desired : info.policy.languages[0]!,
     turns: 0,
@@ -297,6 +297,8 @@ async function planTurn(info: CaseInfo, prior: State, raw: string, tools: Tools)
     if (calendar && !permitted(info.policy, 'reattempt'))
       return handoff('Brand requires manual approval')
     if (move === 'payment_info' && !permitted(info.policy, 'payment-mode'))
+      return handoff('Brand requires manual approval')
+    if ((move === 'address_help' || move === 'landmark_help') && !permitted(info.policy, 'address'))
       return handoff('Brand requires manual approval')
     if (calendar) {
       s.focus = 'delivery'

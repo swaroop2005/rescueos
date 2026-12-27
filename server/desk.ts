@@ -6,6 +6,8 @@ import { equals, Vault } from './privacy'
 import { sql, withDb } from './db/client'
 import { tenantId, type Connection } from './db/intake'
 import { KnownError } from './db/case'
+import { startTrial, trialInput } from './db/trials'
+import { silence } from './scheduler'
 import {
   type Desk,
   detail,
@@ -48,10 +50,15 @@ async function newSession(c: Web, vault: Vault, owner = false): Promise<Session>
   })
   return value
 }
-async function desk<T>(c: Web, task: (ctx: Connection, a: Desk) => Promise<T>) {
+async function desk<T>(
+  c: Web,
+  task: (ctx: Connection, a: Desk) => Promise<T>,
+  area: 'desk' | 'trial' | 'trial-stop' = 'desk',
+) {
   return connect(c, async (ctx) => {
     let session: Session | undefined
-    if (admin(c)) session = { viewer: 'owner', admin: true, exp: Date.now() + 30000 }
+    if (area === 'desk' && admin(c))
+      session = { viewer: 'owner', admin: true, exp: Date.now() + 30000 }
     else {
       const token = getCookie(c, sessionCookie)
       if (token)
@@ -61,7 +68,8 @@ async function desk<T>(c: Web, task: (ctx: Connection, a: Desk) => Promise<T>) {
       if (c.req.method !== 'GET') throw new KnownError('SESSION_EXPIRED', 403)
       session = await newSession(c, ctx.vault)
     }
-    if (!session.admin && c.req.method !== 'GET') await cap(ctx, ip(c), 'desk', 36)
+    if (!session.admin && c.req.method !== 'GET' && area !== 'trial-stop')
+      await cap(ctx, ip(c), area, 36)
     const tenant = await tenantId(ctx.vault, c.env.DEMO_TMS_KEY)
     return task(ctx, { kind: 'demo', tenant, viewer: session.viewer, admin: session.admin })
   })
@@ -138,6 +146,61 @@ deskApi.post('/desk/policy', async (c) => {
     }),
   )
 })
+const messageInput = z.object({
+  text: z.string().trim().min(1).max(1600),
+  nonce: z.uuid(),
+  version: z.number().int().min(0).optional(),
+})
+
+deskApi.post('/desk/trials', async (c) => {
+  const input = trialInput.parse(await c.req.json())
+  return c.json(
+    await desk(
+      c,
+      async (ctx, a) => {
+        await cap(ctx, a.viewer, 'trial-starts', 8)
+        return startTrial(ctx, a.viewer, input)
+      },
+      'trial',
+    ),
+  )
+})
+deskApi.get('/desk/trials/:id', async (c) =>
+  c.json(
+    await desk(c, (ctx, a) => chat(ctx, { kind: 'trial', viewer: a.viewer }, uuid(c)), 'trial'),
+  ),
+)
+deskApi.post('/desk/trials/:id/messages', async (c) => {
+  const { text, nonce, version } = messageInput
+    .required()
+    .strict()
+    .parse(await c.req.json())
+  return c.json(
+    await desk(
+      c,
+      (ctx, a) => turn(ctx, uuid(c), { kind: 'trial', viewer: a.viewer }, text, nonce, version),
+      isOptOut(text) ? 'trial-stop' : 'trial',
+    ),
+  )
+})
+deskApi.post('/desk/trials/:id/advance', async (c) => {
+  const { version } = z
+    .strictObject({ version: z.number().int().positive() })
+    .parse(await c.req.json())
+  return c.json(
+    await desk(
+      c,
+      async (ctx, a) => {
+        const id = uuid(c)
+        const moved = await silence(ctx, 1, { viewer: a.viewer, id, version })
+        const current = await chat(ctx, { kind: 'trial', viewer: a.viewer }, id)
+        if (!moved) throw new KnownError('REFRESH_CASE', 409)
+        return current
+      },
+      'trial',
+    ),
+  )
+})
 deskApi.post('/chat/:id/redeem', async (c) => {
   const id = uuid(c)
   const { token } = z.object({ token: z.string().min(32).max(128) }).parse(await c.req.json())
@@ -172,13 +235,7 @@ deskApi.get('/chat/:id', async (c) =>
   }),
 )
 deskApi.post('/chat/:id/messages', async (c) => {
-  const { text, nonce, version } = z
-    .object({
-      text: z.string().trim().min(1).max(1600),
-      nonce: z.uuid(),
-      version: z.number().int().min(0).optional(),
-    })
-    .parse(await c.req.json())
+  const { text, nonce, version } = messageInput.parse(await c.req.json())
   return c.json(
     await customer(c, async (ctx, tenant, id) => {
       // A legitimate opt-out must still work when another chat on the

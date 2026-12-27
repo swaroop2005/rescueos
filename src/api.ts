@@ -46,6 +46,9 @@ const friendly: Record<string, string> = {
   TURN_IN_PROGRESS: 'The previous message is still processing. Please wait.',
   CLOSED: 'This case is already closed.',
   NO_MATCH: 'No unclaimed cases match that scenario. Try another reason.',
+  TRIAL_UNAVAILABLE: 'Private brand tests are unavailable. Your draft is still here.',
+  TRIAL_STARTING: 'This test is still starting. Give it a few seconds and retry.',
+  INVALID_TRIAL: 'The sandbox didn’t return a usable shipment. Please try again.',
   ACCESS_DENIED: 'That operator key was not accepted.',
   invalid_request: 'Check the form and try again.',
 }
@@ -114,12 +117,17 @@ export function useLive<T>(path: string | undefined, seconds: number, retain = f
   const result = useQuery<T>({
     queryKey: [path],
     enabled: !!path,
+    ...(path?.startsWith('/desk/trials/') && { gcTime: 0 }),
     placeholderData: retain ? keepPreviousData : undefined,
     queryFn: ({ signal }) => request<T>(path!, undefined, signal, cache.getQueryData<T>([path])),
     refetchInterval: (q) => {
       const idle = Date.now() - lastActivity
       if (idle > 600000) return false
       const value = q.state.data as ChatState | Conversation | undefined
+      if (value && 'trial' in value && value.trial) {
+        const checking = value.trial.receipts.some((r) => ['pending', 'sending'].includes(r.status))
+        if (value.phase !== 'waiting' && !checking) return false
+      }
       if (value && path && (path.startsWith('/chat/') || path.startsWith('/desk/cases/'))) {
         const phase = 'item' in value ? value.item.phase : value.phase
         const pending =
@@ -160,7 +168,9 @@ export const useList = (
 ) => useLive<ListResponse>(active ? query('/desk/cases', filters) : undefined, seconds, retain)
 export const useDetail = (id?: string) =>
   useLive<Conversation>(id ? '/desk/cases/' + id : undefined, 7)
-export const useChat = (id?: string) => useLive<ChatState>(id ? '/chat/' + id : undefined, 5)
+export const chatPath = (id: string, trial: boolean) => (trial ? '/desk/trials/' : '/chat/') + id
+export const useChat = (id: string, trial = false) =>
+  useLive<ChatState>(chatPath(id, trial), trial ? 15 : 5)
 export function useDebounce(text: string, ms = 260) {
   const [input, set] = useState(text)
   useEffect(() => {

@@ -23,6 +23,7 @@ const env = {
   ENCRYPTION_KEY: randomBytes(32).toString('hex'),
   ADMIN_KEY: randomUUID(),
   DEMO_TMS_KEY: randomUUID(),
+  TRIAL_TMS_KEY: randomUUID(),
   DB: { connectionString: '' },
   EVAL_ENABLED: 'true',
   MCP: { fetch: async () => new Response(null, { status: 503 }) },

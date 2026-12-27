@@ -1,7 +1,7 @@
 import { sql } from './client'
 import { origin } from '../tms/client'
 import { type Connection, scope } from './intake'
-import { KnownError, manualOnly, type Access } from './case'
+import { KnownError, manualOnly, ownsTrial, type Access, type TrialAccess } from './case'
 import type {
   CaseListItem,
   ChatState,
@@ -243,25 +243,49 @@ export async function detail(ctx: Connection, a: Desk, id: string): Promise<Conv
     operatorNeeded: item.phase === 'human' && !item.owner,
   }
 }
-export async function chat(ctx: Connection, tenant: string, id: string): Promise<ChatState> {
+export async function chat(
+  ctx: Connection,
+  access: string | TrialAccess,
+  id: string,
+): Promise<ChatState> {
+  const trial = typeof access !== 'string'
+  const criteria = trial ? ownsTrial(access.viewer) : sql`t.kind='demo' and t.id=${access}`
+  const testInfo = trial
+    ? sql`json_build_object(
+    'reminded',c.reminder_at is not null, 'replied',c.replied_at is not null,
+    'expires',t.expires_at, 'tone',p.policy->>'tone',
+    'handoff',case when c.phase='human' then (
+      select case when e.label in ('Brand requires manual approval','Action outside brand policy','Availability needs review','Policy changed') then 'action'
+        when e.label='Requested language needs an operator' then 'language' end
+      from rescue.timeline_events e where e.tenant=c.tenant and e.conversation=c.id and e.actor='Agent'
+      order by e.id desc limit 1
+    ) end,
+    'remindAfter',p.policy->'remindAfter', 'escalateAfter',p.policy->'escalateAfter',
+    'receipts',coalesce((select json_agg(json_build_object('kind',a.kind,'status',a.status) order by a.created_at)
+      from rescue.actions a where a.tenant=c.tenant and a.conversation=c.id),'[]'::json)
+  )`
+    : sql`null`
   const row = await ctx.db.one<
     Pick<ChatState, 'brand' | 'awb' | 'phase' | 'reason' | 'owner' | 'version'> & {
       policy?: Policy
       state: string
+      tenant: string
+      trial: ChatState['trial']
       transcript: SealedMessage[]
     }
   >(sql`
    select s.brand,c.awb,c.phase,e.reason,c.owner is not null as owner,c.version,
-     p.policy,c.state,${transcript}
-   from ${join} left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
-   where c.tenant=${tenant} and c.id=${id} and exists(
-     select from rescue.tenants where id=c.tenant and kind='demo' and tms_origin=${origin}
-   )`)
+     p.policy,c.state,c.tenant,${testInfo} as trial,${transcript}
+   from ${join} join rescue.tenants t on t.id=c.tenant
+   left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
+   where c.id=${id} and t.tms_origin=${origin} and ${criteria}`)
   if (!row) throw new KnownError('NOT_FOUND', 404)
+  const { tenant } = row
   const s = await ctx.vault.open<State>(scope(tenant, id, 'state'), row.state)
   const policy = policyFor(row.brand, row.policy)
   return {
     id,
+    ...(trial && { trial: row.trial }),
     brand: row.brand,
     awb: '•••• ' + row.awb.slice(-4),
     language: s.lang,

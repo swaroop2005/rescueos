@@ -286,9 +286,251 @@
   padding: 12px 15px;
   color: var(--text);
 }
-.settings-side .sample-caption {
-  font-size: 12px;
-  margin-top: 10px;
+.try-policy {
+  margin-top: 15px;
+  display: grid;
+  gap: 9px;
+}
+.try-policy .btn {
+  justify-content: center;
+}
+.settings-side .try-policy p {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.modal.brand-test {
+  width: min(calc(100% - 36px), 826px);
+  height: min(calc(100dvh - 42px), 754px);
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.brand-test .modal-head {
+  padding: 15px 21px;
+  align-items: center;
+}
+.brand-test .modal-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.brand-test .modal-head .btn {
+  margin-block: 0;
+}
+.test-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 303px;
+  flex: 1;
+  min-height: 0;
+}
+.test-body > :is(.loading, .empty) {
+  grid-column: 1 / -1;
+  margin: auto;
+  max-width: 390px;
+}
+.test-body .chat-app {
+  min-width: 0;
+}
+.test-controls {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  padding: 22px;
+  overflow: auto;
+  font-size: 13px;
+  overscroll-behavior: contain;
+}
+.test-outcome h3 {
+  font-size: 19px;
+  font-weight: 590;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.test-outcome p {
+  color: var(--slate);
+  margin-top: 2px;
+}
+.test-clock {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--faint);
+}
+.test-clock p,
+.test-details p {
+  font-size: 12.5px;
+  color: var(--slate);
+  line-height: 1.55;
+}
+.test-clock .btn {
+  margin-top: 11px;
+  width: 100%;
+  font-size: 12.5px;
+  padding-inline: 8px;
+}
+.test-details {
+  font-size: 13px;
+}
+.test-details dl,
+.test-details ul,
+.test-details p {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.test-details li,
+.test-details dl > div {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+}
+.test-details li + li,
+.test-details dl > div + div {
+  margin-top: 8px;
+}
+.test-details dd,
+.test-details li span + span {
+  font-weight: 550;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.brand-test .chat-note {
+  display: none;
+}
+.brand-test .customer-end {
+  text-align: center;
+  padding-inline: 12px;
+}
+.test-details svg {
+  width: 14px;
+  height: 14px;
+}
+.test-details p {
+  margin-bottom: 18px;
+  color: var(--muted);
+}
+.test-restart {
+  margin-top: auto;
+  flex: none;
+}
+.test-sheet .test-details {
+  padding: 0 20px;
+}
+.test-sheet dl {
+  border: 0;
+  margin-top: 0;
+}
+@media (max-width: 740px) {
+  .modal.brand-test {
+    width: 100%;
+    height: 100dvh;
+    inset: 0;
+    translate: none;
+    border-radius: 0;
+  }
+  .brand-test .modal-head {
+    padding: 9px 14px;
+    gap: 8px;
+  }
+  .brand-test .modal-head h2 {
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  .brand-test .modal-head p {
+    font-size: 11.5px;
+  }
+  .test-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .test-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 8px 12px max(9px, env(safe-area-inset-bottom));
+    gap: 7px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .test-controls .btn {
+    font-size: 12px;
+    gap: 5px;
+    padding-inline: 8px;
+    min-height: 34px;
+  }
+  .test-outcome h3 {
+    font-size: 14px;
+  }
+  .test-outcome p {
+    font-size: 12px;
+    margin: 0;
+  }
+  .test-clock {
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .test-clock p {
+    display: none;
+  }
+  .test-clock .btn,
+  .test-restart {
+    margin-top: 0;
+  }
+  .test-outcome + .btn + .test-restart {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 360px) {
+  .test-controls .btn svg {
+    display: none;
+  }
+}
+@media (min-width: 741px) and (max-height: 745px) {
+  .test-controls {
+    padding: 16px 19px;
+  }
+  .test-details dl,
+  .test-details ul,
+  .test-details p {
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  .test-details li + li,
+  .test-details dl > div + div {
+    margin-top: 5px;
+  }
+  .test-clock {
+    margin-top: 10px;
+    padding: 10px;
+  }
+}
+@media (max-height: 610px) {
+  .brand-test .modal-head {
+    padding-block: 5px;
+  }
+  .brand-test .customer-head {
+    padding-block: 6px;
+  }
+  .brand-test .customer-composer {
+    padding-block: 6px;
+  }
+  .brand-test .quick-chat {
+    margin-bottom: 6px;
+  }
+  .brand-test .customer-body {
+    padding-block: 6px;
+  }
+}
+@media (max-height: 490px) {
+  .test-body {
+    overflow: auto;
+    grid-template-rows: minmax(344px, 1fr) auto;
+  }
 }
 .fixed-rules {
   margin-top: 29px;
@@ -420,7 +662,7 @@
 }
 @media (max-width: 370px) {
   .brand-tools .picker {
-    width: 185px;
+    width: 164px;
   }
   .preview-note {
     align-items: flex-start;

@@ -1,11 +1,12 @@
 import { sql } from './db/client'
 import { registerDemo, ingest, scope, type Connection } from './db/intake'
 import { runOperation } from './db/actions'
+import { ownsTrial } from './db/case'
 import { client } from './tms/limit'
 import { origin } from './tms/client'
 import { reminder } from './agent/copy'
 import { defaultPolicy } from './agent/policy'
-import { dueStep } from './agent/silence'
+import { dueStep, nextDeadline } from './agent/silence'
 import type { Lang } from '../shared/interpret'
 import type { Policy } from '../shared/domain'
 
@@ -60,31 +61,40 @@ interface Due {
   reminder_at: Date | null
   policy: Policy | null
 }
-export async function silence(ctx: Connection, limit = 60) {
+type PreviewDeadline = { viewer: string; id: string; version: number }
+
+export async function silence(ctx: Connection, limit = 60, preview?: PreviewDeadline) {
+  // Only a private brand test can skip the wait. A stale button must never
+  // advance the next deadline, or overtake a customer reply or STOP.
+  const dueNow = preview
+    ? sql`c.id=${preview.id} and c.version=${preview.version} and ${ownsTrial(preview.viewer)}`
+    : sql`c.due_at<=now()`
   // No message, including a reminder, is sent outside this web chat.
   const due = await ctx.db
     .rows<Due>(sql`select c.tenant,c.id,c.lang,c.opened_at,c.reminder_at,p.policy
    from rescue.conversations c join rescue.shipments s using(tenant,awb)
    join rescue.tenants t on t.id=c.tenant
    left join rescue.brand_policies p on p.tenant=c.tenant and p.brand=s.brand
-   where c.phase='waiting' and c.due_at<=now() and c.replied_at is null and c.owner is null
+   where c.phase='waiting' and ${dueNow} and c.replied_at is null and c.owner is null
     and t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now())
-   order by (t.kind='eval') desc,c.due_at limit ${limit}`)
+   order by (t.kind='eval') desc,(t.kind='trial'),c.due_at limit ${limit}`)
   if (!due.length) return 0
   const values = await Promise.all(
     due.map(async (r) => {
       const policy = r.policy ?? defaultPolicy
+      const opened = r.opened_at.getTime()
+      const reminded = r.reminder_at?.getTime()
       const step = dueStep(
         {
           phase: 'waiting',
           owner: false,
           suppressed: false,
           replied: false,
-          opened: r.opened_at.getTime(),
-          reminded: r.reminder_at?.getTime(),
+          opened,
+          reminded,
           policy,
         },
-        Date.now(),
+        preview ? nextDeadline(opened, reminded, policy) : Date.now(),
       )
       const handover = step === 'handover'
       const body =
@@ -103,8 +113,9 @@ export async function silence(ctx: Connection, limit = 60) {
      phase=case when x.handover then 'human' else 'waiting' end,version=c.version+1,last_touch=now(),
      reminder_at=coalesce(c.reminder_at,now()),
      due_at=case when not x.handover then greatest(now()+interval '1 minute',c.opened_at+x.delay*interval '1 minute') end
-   from checks x,rescue.shipments s
-   where x.tenant=c.tenant and x.id=c.id and x.step is not null and s.tenant=c.tenant and s.awb=c.awb and c.due_at<=now()
+   from checks x,rescue.shipments s,rescue.tenants t
+   where x.tenant=c.tenant and x.id=c.id and x.step is not null and s.tenant=c.tenant and s.awb=c.awb
+     and t.id=c.tenant and t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now()) and ${dueNow}
      and c.owner is null and c.replied_at is null and c.phase='waiting' and c.processing is null
      and ((c.reminder_at is null and not x.handover) or (c.reminder_at is not null and x.handover))
      and not exists(select from rescue.opt_outs where tenant=c.tenant and contact=s.contact)
@@ -123,21 +134,26 @@ export async function silence(ctx: Connection, limit = 60) {
 async function repair(ctx: Connection) {
   const jobs = await ctx.db.rows<{
     tenant: string
-    kind: 'demo' | 'eval'
+    kind: 'demo' | 'eval' | 'trial'
+    viewer: string
     conversation: string
     id: string
   }>(sql`
-    select a.tenant,t.kind,a.conversation,a.id from rescue.actions a join rescue.tenants t on t.id=a.tenant
+    select a.tenant,t.kind,a.conversation,a.id,c.private_to as viewer
+    from rescue.actions a join rescue.tenants t on t.id=a.tenant
+    join rescue.conversations c on c.id=a.conversation and c.tenant=a.tenant
     where t.tms_origin=${origin} and (t.kind='demo' or t.expires_at>now()) and (
-      (status='pending' and next_try<=now() and (attempts>0 or a.created_at<now()-interval '15 seconds')) or (status='sending' and lease_until<=now()))
-    order by (a.kind='opt-out') desc,next_try limit 2`)
+      (status='pending' and next_try<=now() and (attempts>0 or a.created_at<now()-interval '15 seconds')) or (status='sending' and a.lease_until<=now()))
+    order by (t.kind='trial'),(a.kind='opt-out') desc,next_try limit 2`)
   for (const job of jobs) {
     await runOperation(
       ctx,
       job.conversation,
       job.kind === 'eval'
         ? { kind: 'eval' }
-        : { kind: 'demo', tenant: job.tenant, viewer: 'scheduler', admin: true },
+        : job.kind === 'trial'
+          ? { kind: 'trial', viewer: job.viewer }
+          : { kind: 'demo', tenant: job.tenant, viewer: 'scheduler', admin: true },
       job.id,
       true,
     )
@@ -148,10 +164,13 @@ async function repair(ctx: Connection) {
 async function housekeeping(ctx: Connection) {
   await ctx.db.rows(sql`with interrupted as (
    update rescue.conversations set processing=null,lease_until=null,phase='human',last_touch=now(),version=version+1
-   where processing is not null and lease_until<now() and phase<>'opted_out' returning tenant,id
+   where processing is not null and lease_until<now() and phase<>'opted_out'
+    and not exists(select from rescue.tenants t where t.id=tenant and t.kind='trial' and t.expires_at<=now())
+    returning tenant,id
  ), expire as (
    update rescue.tenants set credential=null where expires_at<now() and credential is not null and expires_at>=now()-interval '6 days'
- ), old as (delete from rescue.tenants where expires_at<now()-interval '6 days'),
+ ), old as (delete from rescue.tenants where expires_at<now()-interval '6 days'
+    or (kind='trial' and expires_at<=now())),
  tokens as (delete from rescue.chat_access_tokens where expires_at<now()),
  stale as (delete from rescue.request_windows where touched<now()-interval '1 day')
  insert into rescue.timeline_events(tenant,conversation,actor,label)

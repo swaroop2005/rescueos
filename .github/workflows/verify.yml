@@ -43,6 +43,11 @@ jobs:
       - name: Public desktop and phone checks
         if: inputs.live
         run: npm run e2e
+      - name: Test brand settings in isolated guest sessions
+        if: inputs.live
+        env:
+          SYNTHETIC_WRITES: "1"
+        run: npm run e2e -- -g 'private brand test'
       # Keep the upstream sandbox check separate and mandatory. Service outages
       # should leave useful browser and scheduler evidence in the same job.
       - name: Fresh tenant and lost-response smoke

@@ -1,6 +1,6 @@
 # RescueOS
 
-[Try a rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1) · [Open the desk](https://rescueos.swaroopchandraponnada999.workers.dev) · [Discovery note](docs/discovery.md) · [Walkthrough](docs/walkthrough.md) · [Test results](docs/verification.md#version-14-reply-checks)
+[Try a rescue](https://rescueos.swaroopchandraponnada999.workers.dev/?try=1) · [Open the desk](https://rescueos.swaroopchandraponnada999.workers.dev) · [Discovery note](docs/discovery.md) · [Walkthrough](docs/walkthrough.md) · [Test a brand](https://rescueos.swaroopchandraponnada999.workers.dev/settings) · [Test results](docs/verification.md)
 
 A customer asks for a morning delivery, then writes “Nahi, shaam ko” (no, in the evening). Which slot did the courier actually book?
 
@@ -26,6 +26,15 @@ You can also start in English and ask “Sorry, which order is this?” Pick an 
 
 **For a handoff**, start another case. Choose **Open in new tab** and select **Take over** on the desk. Send a reply, check the customer tab and hand the conversation back. Type **STOP** to end contact.
 
+## Test a brand without signing in
+
+1. Open [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings). Keep **Cash unavailable** selected in the preview and turn off **Switch to prepaid**.
+2. Choose **Test configuration** and type “I want to pay online”. Look for **Handed off** and **No shipment changes**. No operator is notified.
+3. Close the chat, turn prepaid back on and start a new test. Ask the same question. Only after confirmation should the result show **Prepaid requested · Verified**. No money moves.
+4. Try **Formal**, make Tamil the default and choose **No preference**. Start a fresh test. Before replying, use **Skip to reminder** and **Skip to handoff**. The numbers on these buttons count from the opening message.
+
+Each test gets a new fictional shipment and a private copy of the rules for one hour. It uses the same agent and writes to a separate courier sandbox account. It stays out of the inbox, metrics and automated judging cases. Close the chat to edit your draft. Reload the page to discard it.
+
 ## What the desk shows
 
 | Open | What to check |
@@ -34,9 +43,9 @@ You can also start in English and ask “Sorry, which order is this?” Pick an 
 | [Rescue inbox](https://rescueos.swaroopchandraponnada999.workers.dev/inbox) | Read the chat beside the shipment. **Unverified writes** lists changes that still need a courier check. |
 | [Shipments](https://rescueos.swaroopchandraponnada999.workers.dev/shipments) | Filter by brand, issue, attempt or status. Use **Ctrl/⌘ + K** to find a tracking number. Saved views keep filters and sort order on this device. |
 | [Agent lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) | Select a language and outcome to replay a redacted example. Compare hosted and offline results and estimated model cost. |
-| [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings) | Preview the tone, languages, allowed actions and timers. Only the owner can save changes or run model diagnostics. |
+| [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings) | Test the opening tone, languages, allowed actions and timers in a private chat. Only the owner can save settings for everyone. |
 
-The demo starts with 2,000 synthetic non-delivery reports (NDRs). A trial may pick up a case that already received its reminder. Once a guest claims a case, only that guest and the owner can open it. The totals include private cases, so the list you see can be smaller.
+The demo starts with 2,000 synthetic non-delivery reports (NDRs). **Try a rescue** may pick up a shared case that already received its reminder. Once a guest claims a case, only that guest and the owner can open it. The totals include private cases, so the list you see can be smaller.
 
 If you have the private operator key, open **Operator → Workspace access → Owner access** and sign in. Choose **Return to demo access** when you finish. Judges can use the guest demo without this key.
 
@@ -106,9 +115,11 @@ The browser and the judge routes share a [coordinator](server/service.ts). When 
 
 ## What passed
 
+[Version 1.5](docs/verification.md#version-15-private-brand-tests) added private brand tests. Two guest sessions tried opposite prepaid rules on the same brand. Direct courier checks covered all 16 combinations of action switches. The blocked requests made no changes. Each approved request produced one matching courier event.
+
 [Version 1.4](docs/verification.md#version-14-reply-checks) matched all 300 supplied outcomes in both offline and hosted replays. The sample includes 130 distinct conversations and informed development. The replays use a simulated courier. Of 209 writing steps in the hosted run, 32 used new wording, 139 reused checked wording and 38 used local replies.
 
-The [release workflow](https://github.com/swaroop2005/rescueos/actions/runs/51979844725) tested both judge routes against the real sandbox, including a lost response. A [separate run](scripts/conversation-smoke.ts) checked all five failure reasons in each of the four languages.
+The [1.4 release workflow](https://github.com/swaroop2005/rescueos/actions/runs/51979844725) tested both judge routes against the real sandbox, including a lost response. A [separate run](scripts/conversation-smoke.ts) checked all five failure reasons in each of the four languages.
 
 ## Run it locally
 
@@ -149,8 +160,9 @@ npm run smoke:dialogue -- "$RESCUE_URL"
 npm run verify:scheduler -- "$RESCUE_URL"
 npx playwright install chromium --only-shell
 npm run e2e
+SYNTHETIC_WRITES=1 npm run e2e -- -g 'private brand test'
 ```
 
-The browser suite uses read-only checks by default. Set `SYNTHETIC_WRITES=1` to test interactive updates separately. The desk allows 10 new trials per network per minute.
+The browser suite uses read-only checks by default. The last command creates private test shipments. Brand tests allow eight starts per session per minute. **Try a rescue** has a separate limit of ten shared cases per network per minute.
 
 See the [deployment guide](docs/deployment.md) for secret setup, free limits and rollback. [`.env.example`](.env.example) lists the settings. The manual [GitHub workflow](.github/workflows/verify.yml) runs without deployment secrets.

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { Database, sql } from '../server/db/client'
 import { ingest, registerDemo, startEvaluation, type Connection } from '../server/db/intake'
 import { load } from '../server/db/case'
+import { startTrial, trialInput } from '../server/db/trials'
 import { commandInput, changePolicy, invite, operate, redeem, tryRescue } from '../server/db/ops'
 import { chat, detail, list, listQuery, profile, snapshot, type Desk } from '../server/db/views'
 import { intake, silence, tick } from '../server/scheduler'
@@ -33,6 +34,7 @@ const ctx: Connection = {
     ENCRYPTION_KEY: key,
     ADMIN_KEY: secret(),
     DEMO_TMS_KEY: secret(),
+    TRIAL_TMS_KEY: secret(),
     DB: { connectionString: '' },
     EVAL_ENABLED: 'true',
     MCP: { fetch: async () => new Response(null, { status: 503 }) },
@@ -59,7 +61,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   // Each test has its own fake transport. Isolate its per-minute budget too,
   // so suites of independent tests never wait for earlier tests' reservations.
-  await ctx.db.rows(sql`delete from rescue.request_windows where bucket=${'tms:' + tenant}`)
+  await ctx.db.rows(
+    sql`delete from rescue.request_windows where bucket in (${'tms:' + tenant},'tms:trial')`,
+  )
   tms = transport()
   vi.stubGlobal('fetch', tms.send)
 })
@@ -1129,4 +1133,190 @@ it('distinguishes an edit from a duplicate confirmation while a booking is pause
   expect(final.receipts[0]?.status).toBe('cancelled')
   expect(final.item.phase).toBe('human')
   expect(tms.writes.size).toBe(0)
+})
+
+const draftTest = (patch: Partial<typeof defaultPolicy> = {}) =>
+  trialInput.parse({
+    nonce: secret(),
+    brand: 'Snitch',
+    reason: 'COD_NOT_READY',
+    policy: { ...defaultPolicy, ...patch },
+  })
+const tester = (a: Desk) => ({ kind: 'trial', viewer: a.viewer }) as const
+
+it('keeps a private draft and its receipt outside the desk, customer and evaluator', async () => {
+  const shared = await profile(ctx, admin)
+  const metrics = await snapshot(ctx, admin, { days: 0, brand: '' })
+  const input = draftTest({ tone: 'formal', languages: ['hi', 'en'], allowed: ['payment-mode'] })
+  const { id } = await startTrial(ctx, guest.viewer, input)
+  expect(await startTrial(ctx, guest.viewer, input)).toEqual({ id })
+  expect(tms.calls.filter((c) => c.path === 'sandbox/ndr')).toHaveLength(1)
+  const a = tester(guest)
+  const room = await chat(ctx, a, id)
+  expect(room).toMatchObject({
+    brand: input.brand,
+    language: 'hi',
+    languages: ['hi', 'en'],
+    allowed: ['payment-mode'],
+    phase: 'waiting',
+  })
+  expect(room.messages[0]?.text).toContain('नमस्कार।')
+  expect(room.messages[0]?.text).toContain('हिंदी / English')
+  const testCase = await load(ctx, id, a)
+  expect(JSON.stringify(room)).not.toContain(testCase.awb)
+  expect(JSON.stringify(room)).not.toContain(ctx.env.TRIAL_TMS_KEY)
+  expect(testCase.tenant).not.toBe(tenant)
+  for (const viewer of [operator, admin]) {
+    await expect(chat(ctx, tester(viewer), id)).rejects.toThrow('NOT_FOUND')
+    await expect(turn(ctx, id, tester(viewer), 'STOP')).rejects.toThrow('NOT_FOUND')
+    await expect(info(id)).rejects.toThrow('NOT_FOUND')
+  }
+  await expect(chat(ctx, testCase.tenant, id)).rejects.toThrow('NOT_FOUND')
+  await expect(operate(ctx, admin, id, { action: 'take' })).rejects.toThrow('NOT_FOUND')
+  await expect(invite(ctx, admin, id)).rejects.toThrow('NOT_FOUND')
+  await expect(turn(ctx, id, { kind: 'eval' }, 'STOP')).rejects.toThrow('NOT_FOUND')
+  await expect(turn(ctx, id, { kind: 'chat', tenant: testCase.tenant }, 'yes')).rejects.toThrow(
+    'NOT_FOUND',
+  )
+  await expect(startEvaluation(ctx, ctx.env.TRIAL_TMS_KEY!, testCase.awb)).rejects.toThrow(
+    'NOT_EVALUATION',
+  )
+  await expect(changePolicy(ctx, guest, input.brand, input.policy)).rejects.toThrow('OWNER_ONLY')
+  await turn(ctx, id, a, 'I want to pay online')
+  const review = await chat(ctx, a, id)
+  expect(review.proposal).toBe('payment-mode')
+  expect(review.trial?.receipts).toEqual([])
+  const approval = secret()
+  await turn(ctx, id, a, 'Yes, correct', approval, review.version)
+  await turn(ctx, id, a, 'Yes, correct', approval, review.version)
+  expect((await chat(ctx, a, id)).trial?.receipts).toEqual([
+    { kind: 'payment-mode', status: 'verified' },
+  ])
+  expect(tms.writes.size).toBe(1)
+  expect(tms.shipments.get(testCase.awb)?.payment_mode).toBe('PREPAID_PENDING')
+  expect((await profile(ctx, admin)).policies).toEqual(shared.policies)
+  const after = await snapshot(ctx, admin, { days: 0, brand: '' })
+  for (const k of [
+    'total',
+    'resolved',
+    'verifiedActions',
+    'contacted',
+    'positive',
+    'open',
+    'privateCount',
+  ] as const)
+    expect(after[k]).toEqual(metrics[k])
+})
+
+it('separates guests, repeated tests, disabled actions and STOP even with the same phone', async () => {
+  const input = draftTest({ allowed: [] })
+  const a = tester(guest),
+    b = tester(operator)
+  const first = await startTrial(ctx, a.viewer, input)
+  const second = await startTrial(ctx, b.viewer, input)
+  const third = await startTrial(ctx, a.viewer, draftTest())
+  expect(new Set([first.id, second.id, third.id]).size).toBe(3)
+  await turn(ctx, first.id, a, 'I want to pay online')
+  expect((await chat(ctx, a, first.id)).phase).toBe('human')
+  await turn(ctx, first.id, a, 'yes')
+  expect(tms.writes.size).toBe(0)
+  await turn(ctx, first.id, a, 'STOP')
+  expect((await chat(ctx, a, first.id)).phase).toBe('opted_out')
+  expect((await chat(ctx, b, second.id)).phase).toBe('waiting')
+  await turn(ctx, third.id, a, 'I want to pay online')
+  expect((await chat(ctx, a, third.id)).proposal).toBe('payment-mode')
+  expect(tms.writes.size).toBe(1)
+  expect(
+    await ctx.db.one(
+      sql`select cardinality(hits) as used from rescue.request_windows where bucket='tms:trial'`,
+    ),
+  ).toEqual({ used: 5 })
+})
+
+it('advances one deadline at a time, never someone else’s or after a reply', async () => {
+  const input = draftTest({ remindAfter: 720, escalateAfter: 1440 })
+  const a = tester(guest)
+  const { id } = await startTrial(ctx, a.viewer, input)
+  const demoId = await testCase('X-PRIVATE-TIMER')
+  const step = { id, viewer: a.viewer, version: 1 }
+  expect(await silence(ctx, 1, { ...step, viewer: admin.viewer })).toBe(0)
+  expect(await silence(ctx, 1, { ...step, id: demoId })).toBe(0)
+  const race = await Promise.all([silence(ctx, 1, step), silence(other, 1, step)])
+  expect(race.sort()).toEqual([0, 1])
+  const room = await chat(ctx, a, id)
+  expect(room.trial).toMatchObject({
+    reminded: true,
+    replied: false,
+    remindAfter: 720,
+    escalateAfter: 1440,
+  })
+  expect(room.messages).toHaveLength(2)
+  expect(await silence(ctx, 1, step)).toBe(0)
+  expect(await silence(ctx, 1, { ...step, version: room.version })).toBe(1)
+  expect((await chat(ctx, a, id)).phase).toBe('human')
+  expect((await chat(ctx, a, id)).messages).toHaveLength(2)
+  expect((await chat(ctx, tenant, demoId)).messages).toHaveLength(1)
+  const replied = await startTrial(ctx, a.viewer, draftTest())
+  await turn(ctx, replied.id, a, 'I want to pay online')
+  const current = await chat(ctx, a, replied.id)
+  expect(await silence(ctx, 1, { ...step, id: replied.id, version: current.version })).toBe(0)
+  expect((await chat(ctx, a, replied.id)).messages).toEqual(current.messages)
+  expect(tms.writes.size).toBe(0)
+})
+
+it('rejects missing, demo or rotated test keys and a reused sandbox shipment', async () => {
+  const input = draftTest()
+  for (const key of [undefined, ctx.env.DEMO_TMS_KEY]) {
+    await expect(
+      startTrial({ ...ctx, env: { ...ctx.env, TRIAL_TMS_KEY: key } }, guest.viewer, input),
+    ).rejects.toThrow('TRIAL_UNAVAILABLE')
+  }
+  expect(tms.calls).toHaveLength(0)
+  const { id } = await startTrial(ctx, guest.viewer, input)
+  const a = tester(guest)
+  const prior = await load(ctx, id, a)
+  const env = { ...ctx.env, TRIAL_TMS_KEY: secret() }
+  await expect(turn({ ...ctx, env }, id, a, 'I want to pay online')).rejects.toThrow(
+    'TRIAL_UNAVAILABLE',
+  )
+  vi.stubGlobal('fetch', async () => Response.json(tms.events.get(prior.awb)))
+  await expect(startTrial(ctx, operator.viewer, input)).rejects.toThrow()
+  expect((await chat(ctx, a, id)).messages).toHaveLength(1)
+  expect(tms.writes.size).toBe(0)
+})
+
+it('reconciles a private write, then blocks access at expiry and clears only that test', async () => {
+  const a = tester(guest)
+  const { id } = await startTrial(ctx, a.viewer, draftTest())
+  const row = await load(ctx, id, a)
+  await turn(ctx, id, a, 'I want to pay online')
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/payment-mode'))
+      return new Response(null, { status: 429, headers: { 'Retry-After': '180' } })
+    return tms.send(input, init)
+  })
+  await turn(ctx, id, a, 'yes')
+  expect((await chat(ctx, a, id)).trial?.receipts[0]?.status).toBe('pending')
+  vi.stubGlobal('fetch', tms.send)
+  await ctx.db.rows(sql`delete from rescue.request_windows where bucket='tms:trial'`)
+  await ctx.db.rows(
+    sql`update rescue.actions set next_try=now()-interval '1 second' where conversation=${id}`,
+  )
+  expect(await tick(other)).toMatchObject({ recovery: 1 })
+  expect((await chat(ctx, a, id)).trial?.receipts[0]?.status).toBe('verified')
+  const separate = await startTrial(ctx, a.viewer, draftTest())
+  await ctx.db.rows(
+    sql`update rescue.tenants set expires_at=now()-interval '1 second' where id=${row.tenant}`,
+  )
+  await expect(chat(ctx, a, id)).rejects.toThrow('NOT_FOUND')
+  await expect(turn(ctx, id, a, 'STOP')).rejects.toThrow('NOT_FOUND')
+  await tick(other)
+  expect(
+    await ctx.db.one(sql`select id from rescue.tenants where id=${row.tenant}`),
+  ).toBeUndefined()
+  expect(
+    await ctx.db.one(sql`select id from rescue.actions where conversation=${id}`),
+  ).toBeUndefined()
+  expect((await chat(ctx, a, separate.id)).phase).toBe('waiting')
+  expect(await registerDemo(ctx)).toBe(tenant)
 })

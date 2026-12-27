@@ -476,6 +476,13 @@ export default function Desk() {
               shipment timeline. A booked reattempt doesn’t guarantee delivery.
             </p>
           </div>
+          <div>
+            <Settings2 />
+            <p>
+              <b>Test brand settings</b>Open Brand settings, change a rule and choose Test
+              configuration. Your private shipment stays out of the inbox and reports.
+            </p>
+          </div>
           <p className="note">
             Use invented details only. Demo names are aliases. The shared examples include simulated
             customer replies. Once you interact with a case, it becomes private to your browser and
@@ -680,8 +687,8 @@ function Account({ onClose, isAdmin }: { onClose: () => void; isAdmin: boolean }
       >
         <p className="muted">
           {isAdmin
-            ? 'You can edit brand policies and review all sandbox cases.'
-            : 'You can explore the dashboard, try a delivery and take over a chat. Only the workspace owner can change brand policies.'}
+            ? 'You can save brand policies and review shared demo cases. Brand tests stay private to each session.'
+            : 'You can test brand settings privately, try a delivery and take over a chat. Only the workspace owner can save settings for everyone.'}
         </p>
         {owner && (
           <label>

@@ -6,6 +6,7 @@ export interface Env {
   ENCRYPTION_KEY: string
   ADMIN_KEY: string
   DEMO_TMS_KEY: string
+  TRIAL_TMS_KEY?: string
   EVAL_ENABLED: string
 }
 export interface Context {

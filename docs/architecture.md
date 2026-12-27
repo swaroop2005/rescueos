@@ -14,6 +14,8 @@ flowchart TD
   C[Minute cron] --> I
   C --> R[Silence and write recovery]
   V[Evaluator start] -->|Specific AWB and key| I
+  X[Guest brand test] -->|Private rules and fresh shipment| I
+  X -->|Messages| S
   I --> P[(PostgreSQL via Hyperdrive)]
   J[Evaluator message] --> S[Turn coordinator]
   B[Private web chat] <--> S
@@ -146,8 +148,18 @@ The [migrations](../migrations) use a private schema and a restricted runtime ro
 
 The inbox keeps unsent operator text in memory, keyed by conversation. Switching tabs inside the desk never assigns a draft to a different shipment. It discards drafts when the inbox unmounts. Both chat and operator sends include a random message ID. After a lost response, retrying the same draft reuses that ID. The [operator update](../server/db/ops.ts) checks for an existing message in the versioned update itself so an acknowledged replay cannot add a second timeline entry.
 
-A guest's first interaction reserves a case. Chat invitations use a single-use fragment exchanged for a scoped session. Guests cannot change brand policies or browse evaluator cases. APIs disable response caching. Application logs omit request bodies, model inputs, raw TMS errors and secrets. Both sides of the private binding check the [vocabulary](../shared/vocabulary.ts). The application skips inference on recognised address or sensitive content. A controlled vocabulary reduces exposure but cannot prove anonymity for arbitrary prose.
+**Try a rescue** reserves a shared demo case. Chat invitations use a single-use fragment exchanged for a scoped session. Guests can test their own drafts. They cannot save shared policies or browse evaluator cases. APIs disable response caching. Application logs omit request bodies, model inputs, raw TMS errors and secrets. Both sides of the private binding check the [vocabulary](../shared/vocabulary.ts). The application skips inference on recognised address or sensitive content. A controlled vocabulary reduces exposure but cannot prove anonymity for arbitrary prose.
 
 STOP records suppression for the tenant and contact, cancels further contact on other open cases and queues an opt-out write. The sample pack asks for one acknowledgement. RescueOS returns it synchronously on the initiating request, then stays silent, even on repeated STOP. The Stop messages control stays available during a slow request. The server checks chat access before accepting STOP, even if a shared network has exhausted its normal message allowance. Local suppression remains effective while an unavailable TMS write is retried.
+
+## Private brand tests
+
+[Brand settings](../src/views/Settings.tsx) keeps edits in page memory. **Test configuration** sends the selected brand, draft, failure reason, optional language and a new request ID. The browser supplies no tracking number, customer identity, courier key or operator role.
+
+1. [Start](../server/db/trials.ts) validates the draft with the same schema used for owner saves. A keyed digest of the session, host and request reserves a one-hour tenant before calling the courier. A retry after a lost browser response reopens the same conversation. A concurrent retry while setup is unfinished gets a conflict.
+2. [The sandbox](../server/tms/client.ts) creates a fictional shipment. Its creation endpoint can issue a new tracking number on a retry. Only one returned shipment is attached. A unique fingerprint binds the sandbox key and tracking number to this test. An unused synthetic fixture can remain on the courier's server if setup loses a response.
+3. The fixture API picks a brand itself. RescueOS applies the chosen brand and language preference to the private copy of the report. The sandbox retains its own label. The draft governs only that chat. The regular [agent](../server/service.ts), PIN lookup and [verified writes](../server/db/actions.ts) use the real test shipment.
+4. The [session check](../server/db/case.ts) requires the same viewer, a trial tenant, the current transport host and an unexpired run. Even owner mode has no override. A different browser profile has a different session. Two tabs in the same session still create distinct runs. Each run has separate contact suppression.
+5. The [scheduler](../server/scheduler.ts) processes normal deadlines. A skip asks the same scheduler to evaluate the next deadline for that one waiting chat and version. It cannot move a booking date, simulate customer consent or notify an operator. A reply cancels both timer controls. Scheduled cleanup deletes expired test data from RescueOS. Sandbox records follow the external service’s retention rules.
 
 See the [design references](references.md) and [verification matrix](verification.md) for the evidence and limits of these choices.

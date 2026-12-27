@@ -1,4 +1,5 @@
-import type { Action } from '../../shared/domain'
+import type { Action, Reason } from '../../shared/domain'
+import type { Lang } from '../../shared/language'
 import type { Evidence, Ndr, Page, Shipment } from './types'
 
 export const origin = 'https://em6eedf3kv.ap-south-1.awsapprunner.com'
@@ -155,6 +156,44 @@ export class TmsClient {
       }
     }
   }
+  async createTrial(reason: Reason, language: Lang): Promise<Ndr> {
+    const write = {
+      id: crypto.randomUUID(),
+      body: { reason_code: reason, language, customer_name: 'Test Customer' },
+    }
+    // Only the returned shipment can be attached to a test. The fixture API
+    // can allocate a new AWB on retry, even when the request ID stays the same.
+    for (let attempt = 0; ; attempt++) {
+      let event: Ndr
+      try {
+        event = await this.request<Ndr>('sandbox/ndr', write)
+      } catch (err) {
+        if (
+          !(err instanceof TmsError) ||
+          !err.transient ||
+          attempt >= 3 ||
+          err.retryMs > this.remaining
+        )
+          throw err
+        if (!err.retryMs) await this.delay(backoff(attempt))
+        continue
+      }
+      if (
+        typeof event.awb !== 'string' ||
+        !awbPattern.test(event.awb) ||
+        !event.ndr_id ||
+        event.status === 'closed' ||
+        event.reason_code !== reason ||
+        !event.customer ||
+        !event.address?.city ||
+        !Number.isFinite(Date.parse(event.attempted_at))
+      ) {
+        throw new TmsError('INVALID_TRIAL', 502)
+      }
+      return event
+    }
+  }
+
   async page(page = 1, perPage = 50) {
     if (!Number.isInteger(page) || page < 1 || perPage < 1 || perPage > 50)
       throw new TmsError('INVALID_PAGE', 400)

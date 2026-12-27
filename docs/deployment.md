@@ -36,6 +36,7 @@ ALTER ROLE rescue_runtime SET idle_in_transaction_session_timeout = '5s';
 \i migrations/002_dispatch.sql
 \i migrations/003_shipment_history.sql
 \i migrations/004_sandbox_origin.sql
+\i migrations/005_brand_trials.sql
 ```
 
 Apply only missing migrations on upgrades. Every migration is transactional. The app uses the private `rescue` schema. Keep it out of the exposed Data API schemas. Never supply the owner password, a database signing key or a service-role token to the browser.
@@ -70,11 +71,12 @@ The two calls draw from the same [daily Workers AI allowance](https://developers
 
 ### 3. Set up the public Worker
 
-Create one synthetic tenant through `POST /v1/sandbox/tenants` with a JSON object containing a project name in `name`. Save `api_key` privately. The [sandbox root](https://em6eedf3kv.ap-south-1.awsapprunner.com/) gives the API contract. The public Worker's private JSON file must contain the following three properties.
+Create two separate synthetic tenants through `POST /v1/sandbox/tenants`. Pass a project name in the JSON field `name`. Keep each returned `api_key` private. The [sandbox root](https://em6eedf3kv.ap-south-1.awsapprunner.com/) gives the API contract. For an upgrade from 1.4, run migration 005 first and keep the existing demo, encryption and operator keys. Add a new sandbox credential for tests. The public Worker uses these four secrets.
 
 | Secret | Purpose |
 |---|---|
 | `DEMO_TMS_KEY` | Dedicated sandbox credential. It selects the one demo tenant for the entire deployment. |
+| `TRIAL_TMS_KEY` | A separate sandbox tenant shared only by private brand tests. Test creation fails if this key is absent or matches the demo key. Keep this credential out of the browser, GitHub and evaluation requests. |
 | `ENCRYPTION_KEY` | 32 securely random bytes encoded as 64 hexadecimal characters. It protects stored data and derives scoped lookup digests. Preserve an offline backup. Changing it requires a planned data migration. |
 | `ADMIN_KEY` | A separate randomly generated secret for owner login and controlled diagnostics. Use a different value from every other key. |
 
@@ -96,12 +98,13 @@ curl --fail --silent --show-error "$RESCUE_URL/api/health"
 npm run smoke -- "$RESCUE_URL" --all
 npx playwright install chromium --only-shell
 RESCUE_URL="$RESCUE_URL" npm run e2e
+SYNTHETIC_WRITES=1 RESCUE_URL="$RESCUE_URL" npm run e2e -- -g 'private brand test'
 npm run verify:scheduler -- "$RESCUE_URL"
 ```
 
 The smoke script creates disposable tenants. The browser suite expects a populated workspace with imported reports. The scheduler check needs an unclaimed case that has already passed through one reminder and a desk handoff. Follow the [report import steps](verification.md) before running these last two checks on a fresh site.
 
-The manual [GitHub workflow](../.github/workflows/verify.yml) always builds and tests the database and browser locally, including synthetic writes to a disposable simulator. Selecting `live` adds public site checks, the cloud scheduler and a real sandbox tenant. A fork should replace the workflow's `RESCUE_URL` first. It uses a standard [GitHub-hosted runner for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and needs no deployment credentials. It neither deploys nor submits the entry.
+The manual [GitHub workflow](../.github/workflows/verify.yml) always builds and tests the database and browser locally, including synthetic writes to a disposable simulator. Selecting `live` adds public site checks, private brand tests in separate browser sessions, the cloud scheduler and a fresh evaluation tenant. A fork should replace the workflow's `RESCUE_URL` first. It uses a standard [GitHub-hosted runner for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and needs no deployment credentials. It neither deploys nor submits the entry.
 
 ## Capacity and recovery
 
@@ -109,6 +112,7 @@ Free plan allowances can change. As checked on 26 Dec 2026 IST, [Workers](https:
 
 | Symptom | First check and recovery |
 |---|---|
+| Brand tests fail to open | Confirm migration 005 and the separate test key. The guest session must accept same-site cookies. On a rate limit, wait for the countdown and retry with the same draft. A successful health probe alone cannot verify this credential. |
 | Health check fails | Check database activity, Hyperdrive TLS, schema permissions and Worker bindings. Health verifies a DB read only. |
 | Old last sync | Inspect the schedule and `rescue.scheduler`. Check the last successful tick and the demo credential. Allow Retry-After to expire. |
 | Operation remains pending | Open **Operator → Transport status → View unverified writes**. In owner mode the menu is labelled **Owner**. Inspect the original operation ID, next check time, timeline and current TMS state. Let the scheduler reconcile it. Never create a new operation to retry an uncertain booking. |

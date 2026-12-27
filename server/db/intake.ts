@@ -69,6 +69,7 @@ export async function ingest(
   tenant: string,
   events: Ndr[],
   policies: Map<string, Policy>,
+  privateTo?: string,
 ) {
   if (!events.length) return []
   const batch = await Promise.all(
@@ -108,10 +109,10 @@ export async function ingest(
    left join rescue.opt_outs o on o.tenant=${tenant} and o.contact=i.contact
    where i.position=1
  ), cases as (
-   insert into rescue.conversations(tenant,id,ndr,awb,lang,phase,state,due_at,outcome,resolved_at)
+   insert into rescue.conversations(tenant,id,ndr,awb,lang,phase,state,due_at,outcome,resolved_at,private_to)
    select ${tenant},id,ref,awb,lang,case when blocked then 'opted_out' else 'waiting' end,sealed,
       case when not blocked then now()+due*interval '1 minute' end,
-      case when blocked then 'suppressed' end,case when blocked then now() end from chosen
+      case when blocked then 'suppressed' end,case when blocked then now() end,${privateTo ?? null} from chosen
    where prior_id is null or (newer and prior_phase in ('resolved','closed','opted_out'))
    returning tenant,id,awb,phase
  ), refreshed as (
@@ -154,7 +155,7 @@ export async function registerDemo(ctx: Connection) {
 }
 export async function startEvaluation(ctx: Connection, key: string, awb: string) {
   const tenant = await tenantId(ctx.vault, key)
-  if (tenant === (await tenantId(ctx.vault, ctx.env.DEMO_TMS_KEY)))
+  if (key.trim() === ctx.env.TRIAL_TMS_KEY?.trim() || key.trim() === ctx.env.DEMO_TMS_KEY.trim())
     throw new TmsError('NOT_EVALUATION', 403)
   const event = await client(ctx.db, tenant, key).find(awb)
   if (event.status !== 'closed') {

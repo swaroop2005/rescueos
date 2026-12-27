@@ -34,6 +34,15 @@ export function transport() {
     const key = headers.get('Idempotency-Key')
     const method = init?.method ?? 'GET'
     calls.push({ path, method, key })
+    if (path === 'sandbox/ndr' && method === 'POST' && key) {
+      const input = JSON.parse(String(init?.body))
+      const event = failed('TEST-' + crypto.randomUUID(), 'repeated-0000000000')
+      event.reason_code = input.reason_code
+      event.customer.preferred_language = input.language
+      event.courier_remark = 'Test fixture'
+      events.set(event.awb, event)
+      return Response.json(event, { status: 201 })
+    }
     if (path === 'ndr') {
       const awb = url.searchParams.get('awb')
       const data = awb ? [events.get(awb)].filter(Boolean) : []

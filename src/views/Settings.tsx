@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ArrowDown, ArrowUp, LockKeyhole, RotateCcw, Store } from 'lucide-react'
+import { Check, ArrowDown, ArrowRight, ArrowUp, LockKeyhole, RotateCcw, Store } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Profile } from '../../shared/console'
 import type { Policy, Reason } from '../../shared/domain'
@@ -8,6 +8,7 @@ import { opening } from '../../server/agent/copy'
 import { notifyError, request, reloadDesk } from '../api'
 import { Button, Picker, Title, langOptions, reasonOptions } from '../components/ui'
 import { nativeNames } from '../format'
+import BrandTest, { type Scenario } from './BrandTest'
 import '../settings.css'
 
 type Props = { profile: Profile; access: () => void }
@@ -38,7 +39,18 @@ function languageChoices(languages: Lang[]) {
   return languages.map((value) => ({ value, label: nativeNames[value] }))
 }
 
-function Preview({ brand, policy }: { brand: string; policy: Policy }) {
+function Preview({
+  brand,
+  policy,
+  valid,
+  saving,
+}: {
+  brand: string
+  policy: Policy
+  valid: boolean
+  saving: boolean
+}) {
+  const [test, openTest] = useState<Scenario>()
   const [reason, selectReason] = useState<Reason>('COD_NOT_READY')
   const [language, selectLanguage] = useState<Lang>()
   const preference = language && policy.languages.includes(language) ? language : undefined
@@ -77,7 +89,22 @@ function Preview({ brand, policy }: { brand: string; policy: Policy }) {
         <div className="policy-preview" aria-live="polite" aria-atomic="true">
           <p lang={lang === 'hinglish' ? 'hi-Latn' : lang}>{message}</p>
         </div>
-        <p className="sample-caption">Sample shipment · {nativeNames[lang]}</p>
+        <div className="try-policy">
+          <Button
+            variant="primary"
+            disabled={!valid || saving}
+            aria-describedby="trial-note"
+            onClick={() => openTest({ brand, policy, reason, language: preference })}
+          >
+            Test configuration <ArrowRight />
+          </Button>
+          <p id="trial-note">
+            {valid
+              ? 'Try this draft in a private chat. Each test uses a fresh sandbox shipment and stays out of shared reports.'
+              : 'Fix the reminder and handover times to start a test.'}
+          </p>
+        </div>
+        {test && <BrandTest scenario={test} close={() => openTest(undefined)} />}
       </section>
       <section className="fixed-rules">
         <div className="policy-heading">
@@ -158,7 +185,7 @@ export default function Settings({ profile, access }: Props) {
             disabled={busy}
           />
           <a href="#opening-preview" className="settings-jump">
-            Preview <ArrowDown />
+            Preview &amp; test <ArrowDown />
           </a>
         </div>
       </Title>
@@ -167,7 +194,8 @@ export default function Settings({ profile, access }: Props) {
           {!profile.admin && (
             <div className="preview-note">
               <span>
-                <b>Preview mode</b> Only the owner can save changes.
+                <b>Preview mode</b> Test any change privately. Only the owner can save it for
+                everyone.
               </span>
               <Button variant="link" size="sm" onClick={access}>
                 Owner access
@@ -253,8 +281,8 @@ export default function Settings({ profile, access }: Props) {
             <section>
               <h2>When a customer doesn’t reply</h2>
               <p>
-                Both timers start at the first message. Changes apply to waiting chats. Each chat
-                gets one reminder at most.
+                Both timers start at the first message. Each chat gets one reminder at most. You can
+                skip the wait in a private test.
               </p>
               <div className="timer-grid">
                 {(['remindAfter', 'escalateAfter'] as const).map((key, i) => (
@@ -299,12 +327,12 @@ export default function Settings({ profile, access }: Props) {
               </Button>
             ) : (
               <a href="#opening-preview" className="settings-jump">
-                Preview <ArrowDown />
+                Preview &amp; test <ArrowDown />
               </a>
             )}
           </footer>
         </div>
-        <Preview key={brand} brand={brand} policy={draft} />
+        <Preview key={brand} brand={brand} policy={draft} valid={timeOK} saving={busy} />
       </div>
     </>
   )

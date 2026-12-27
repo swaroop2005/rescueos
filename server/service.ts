@@ -5,10 +5,9 @@ import { normalize } from './agent/time'
 import { isOptOut, identify, command, privateInput } from './agent/understand'
 import { transfer } from './agent/copy'
 import { claim, finish, recordOnly } from './db/conversations'
-import { KnownError, load, resolveKey, type Access, type Loaded } from './db/case'
+import { KnownError, load, transportFor, type Access, type Loaded } from './db/case'
 import { runOperation } from './db/actions'
 import type { Connection } from './db/intake'
-import { client } from './tms/limit'
 import { sql } from './db/client'
 
 // Keep each binding's cached replies and retry timer separate.
@@ -81,6 +80,7 @@ export async function turn(
   // A correction or question still needs the operator's attention.
   if ((row.phase === 'resolved' || row.phase === 'syncing') && command(normalize(text)).yes)
     return messages()
+  const tms = await transportFor(ctx, row)
   const lock = await claim(
     ctx,
     row,
@@ -92,7 +92,6 @@ export async function turn(
     if (await alreadyReceived()) return messages()
     throw new KnownError('RETRY_TURN', 409)
   }
-  const tms = client(ctx.db, row.tenant, await resolveKey(ctx, row))
   const state = { ...row.snapshot, lang: identify(text, row.lang) }
   let d
   if (row.owner || row.phase === 'human') {

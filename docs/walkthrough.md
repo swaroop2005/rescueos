@@ -44,7 +44,13 @@ The live calendar uses India time. Sunday, 27 December 2026 is excluded. On Satu
 
 ## 2. Show a human taking control
 
-Start another trial. Use **Open in new tab** and return to the desk. Choose **Take over**. Send “I can help with the delivery time.” The customer tab should show an operator reply. **Hand back** resumes automation. Type **STOP**. The customer gets one acknowledgement. Further replies and reminders stop.
+Use **Try a rescue** again. Choose **Open in new tab** and return to the desk. Choose **Take over**. Send “I can help with the delivery time.” The customer tab should show an operator reply. **Hand back** resumes automation. Type **STOP**. The customer gets one acknowledgement. Further replies and reminders stop.
+
+### If a judge asks to try brand settings
+
+Open [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings), disable **Switch to prepaid**, choose **Cash unavailable** and select **Test configuration**. Type “Can I pay online?” Show the handoff and zero shipment changes. Close the test, turn prepaid on and try again. Wait for a confirmation prompt before approving. Point to the verified request. A payment link is still unpaid.
+
+Explain it in your own words. “Each test gets a fresh sandbox shipment. The server copies the draft into a private workspace for an hour. The chat uses our normal agent and checks the courier after a change. The owner is the only one who can save a rule for everyone.” For the timer demo, start a new test and skip to each deadline before typing anything. [Follow the checks in code](architecture.md#private-brand-tests).
 
 ## 3. Keep a second example ready
 

@@ -176,6 +176,7 @@ test('brand previews respect default language, disabled actions, timers and rese
   await expect(pick(page, 'Default language')).toContainText('हिंदी')
   const timer = page.getByRole('spinbutton', { name: /Remind after/ })
   await timer.fill('3')
+  await expect(btn(page, 'Test configuration')).toBeDisabled()
   await expect(timer).toHaveAttribute('aria-invalid', 'true')
   await expect(page.getByRole('alert')).toContainText('between 5 and 720')
   await timer.fill('90')
@@ -185,6 +186,7 @@ test('brand previews respect default language, disabled actions, timers and rese
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(address).toHaveAttribute('aria-checked', 'true')
   await expect(btn(page, 'Save changes')).toHaveCount(0)
+  await expect(btn(page, 'Test configuration')).toBeEnabled()
   await page.setViewportSize({ width: 320, height: 740 })
   await page.locator('.brand-tools').getByRole('link', { name: 'Preview' }).click()
   await expect(preview).toBeInViewport()
@@ -625,6 +627,150 @@ test.describe('Synthetic sandbox writes', () => {
     process.env.RESCUE_REHEARSAL !== '1' && process.env.SYNTHETIC_WRITES !== '1',
     'Set SYNTHETIC_WRITES=1 to use disposable sandbox cases.',
   )
+
+  test('private brand test isolates drafts, actions and receipts from a second guest', async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const other = await browser.newPage({ baseURL })
+    try {
+      await Promise.all([page.goto('/settings'), other.goto('/settings')])
+      const first = await pick(page, 'Brand').textContent()
+      await expect(pick(other, 'Brand')).toHaveText(first!)
+      const prepaid = (p: Page) => p.getByRole('switch', { name: 'Switch to prepaid' })
+      await expect(prepaid(page)).toHaveAttribute('aria-checked', 'true')
+      await prepaid(page).click()
+      await btn(page, 'formal').click()
+      await expect(prepaid(other)).toHaveAttribute('aria-checked', 'true')
+      const start = (p: Page) =>
+        p.waitForResponse(
+          (r) => r.url().endsWith('/api/desk/trials') && r.request().method() === 'POST',
+        )
+      const guests = Promise.all([start(page), start(other)])
+      await Promise.all([
+        btn(page, 'Test configuration').click(),
+        btn(other, 'Test configuration').click(),
+      ])
+      const results = await guests
+      expect(results.map((r) => r.status())).toEqual([200, 200])
+      const ids = await Promise.all(results.map(async (r) => (await r.json()).id as string))
+      expect(new Set(ids).size).toBe(2)
+      const path = '/api/desk/trials/' + ids[0]
+      const action = { text: 'STOP', nonce: crypto.randomUUID(), version: 1 }
+      expect((await other.request.get(path)).status()).toBe(404)
+      expect((await other.request.post(path + '/messages', { data: action })).status()).toBe(404)
+      expect((await other.request.post(path + '/advance', { data: { version: 1 } })).status()).toBe(
+        404,
+      )
+      expect((await other.request.get('/api/desk/cases/' + ids[0])).status()).toBe(404)
+      expect(
+        (
+          await other.request.post('/api/eval/conversations/' + ids[0] + '/messages', {
+            data: { text: 'STOP' },
+          })
+        ).status(),
+      ).toBe(404)
+      await expect(page.locator('.customer-log')).toContainText('Hello. Dellivery')
+      await expect(btn(page, 'Pay online')).toHaveCount(0)
+      await expect(btn(other, 'Pay online')).toBeVisible()
+      await accessibility(page)
+      await send(page, 'I want to pay online')
+      await expect(page.locator('.test-outcome')).toContainText(
+        'This brand has that action turned off.',
+      )
+      await expect(page.locator('.test-outcome')).toContainText('No shipment changes')
+      await expect(other.locator('.test-outcome')).toContainText('Awaiting reply')
+      await btn(other, 'Pay online').click()
+      await expect(btn(other, 'Yes, confirm')).toBeVisible({ timeout: 35000 })
+      await expect(other.locator('.test-outcome')).toContainText('No shipment changes')
+      await btn(other, 'Yes, confirm').click()
+      await expect(other.locator('.test-outcome')).toContainText('Prepaid requested · Verified', {
+        timeout: 80000,
+      })
+      await expect(page.locator('.test-outcome')).toContainText('No shipment changes')
+      await btn(page, 'Close').click()
+      await expect(btn(page, 'Test configuration')).toBeFocused()
+      await expect(prepaid(page)).toHaveAttribute('aria-checked', 'false')
+      await page.reload()
+      await expect(prepaid(page)).toHaveAttribute('aria-checked', 'true')
+      await expect(btn(page, 'Save changes')).toHaveCount(0)
+    } finally {
+      await other.close()
+    }
+  })
+
+  test('private brand test uses the default language and advances both timers on a narrow phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 560 })
+    await page.goto('/settings')
+    await choose(page, 'Brand', 'Bombay Shaving Co')
+    await choose(page, 'Default language', 'தமிழ்')
+    await btn(page, 'हिंदी').click()
+    await page.getByRole('spinbutton', { name: /Hand over after/ }).fill('1440')
+    await page.getByRole('spinbutton', { name: /Remind after/ }).fill('720')
+    await page.locator('.brand-tools a').click()
+    await btn(page, 'Test configuration').click()
+    await expect(page.locator('.customer-log')).toContainText('டெல்லிவரி')
+    await expect(pick(page, 'Language')).toContainText('தமிழ்')
+    await pick(page, 'Language').click()
+    await expect(page.getByRole('option')).toHaveCount(3)
+    await expect(page.getByRole('option', { name: 'हिंदी' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const reminder = btn(page, 'Skip to reminder · 720 min')
+    await expect(reminder).toBeInViewport({ ratio: 1 })
+    await btn(page, 'Details').click()
+    await expect(page.locator('.test-sheet')).toContainText('1440 min')
+    await accessibility(page)
+    await page.keyboard.press('Escape')
+    await accessibility(page)
+    await reminder.click()
+    await expect(page.locator('.test-outcome')).toContainText('Reminder sent')
+    await expect(page.locator('.customer-log .bubble')).toHaveCount(2)
+    await expect(btn(page, 'Skip to handoff · 1440 min')).toBeInViewport({ ratio: 1 })
+    await btn(page, 'Skip to handoff · 1440 min').click()
+    await expect(page.locator('.test-outcome')).toContainText('No reply after 1440 min')
+    await expect(page.locator('.customer-log .bubble')).toHaveCount(2)
+    await expect(page.locator('.test-clock')).toHaveCount(0)
+    await btn(page, 'New test').click()
+    await expect(reminder).toBeVisible()
+    await expect(page.locator('.customer-log .bubble')).toHaveCount(1)
+    await choose(page, 'Language', 'English')
+    await expect(page.locator('.customer-log')).toContainText('Dellivery AI assistant')
+    await expect(page.locator('.test-clock')).toHaveCount(0)
+    await expect(page.locator('.brand-test')).toHaveJSProperty('scrollWidth', 320)
+  })
+
+  test('private brand test retries a lost start reply without creating another chat', async ({
+    page,
+  }) => {
+    await page.goto('/settings')
+    let first = ''
+    await page.route(
+      '**/api/desk/trials',
+      async (route) => {
+        const response = await route.fetch()
+        expect(response.ok()).toBeTruthy()
+        first = (await response.json()).id
+        await route.abort('failed')
+      },
+      { times: 1 },
+    )
+    await btn(page, 'Test configuration').click()
+    await expect(page.getByText('Couldn’t open the test')).toBeVisible()
+    const seen = page.waitForResponse(
+      (r) => r.url().endsWith('/api/desk/trials') && r.request().method() === 'POST',
+    )
+    await btn(page, 'Retry').click()
+    const fresh = await seen
+    expect(first).toBeTruthy()
+    expect((await fresh.json()).id).toBe(first)
+    await expect(page.locator('.customer-log .bubble')).toHaveCount(1)
+    await send(page, 'STOP')
+    await expect(page.locator('.test-outcome')).toContainText('Opted out · Verified')
+    await expect(page.locator('.test-clock')).toHaveCount(0)
+  })
 
   test('customer review → correction → one verified receipt and private scope', async ({
     page,

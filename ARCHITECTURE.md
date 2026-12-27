@@ -11,6 +11,7 @@ flowchart TD
   J[Judge client] -->|Shipment and sandbox key| W[Public Cloudflare Worker]
   C[Customer chat] <--> W
   D[Operations desk] <--> W
+  B[Private brand test] -->|Draft and example issue| W
   S[Minute schedule] -->|Poll, remind and reconcile| W
   W <-->|Reports, changes and shipment timeline| T[Transport sandbox]
   W <-->|Hyperdrive| P[(Supabase PostgreSQL)]
@@ -20,7 +21,9 @@ flowchart TD
   M -->|Fallback| Q[Qwen on Groq]
 ```
 
-The public Worker serves the React app and Hono API. [Intake](server/db/intake.ts) uses a dedicated demo key for the operator desk. The [two evaluation endpoints](README.md#judge-contract) accept a separate tenant and use the same [turn coordinator](server/service.ts) as customer chat. The dashboard cannot browse evaluator shipments. A tenant ID depends on both the key and the pinned sandbox origin. Migration 004 leaves old tenants outside the active host so a scheduled retry cannot replay an old approval against a new sandbox.
+The public Worker serves the React app and Hono API. [Intake](server/db/intake.ts) uses a dedicated demo key for the operator desk. The [two evaluation endpoints](README.md#judge-contract) accept a separate tenant and use the same [turn coordinator](server/service.ts) as customer chat. The dashboard cannot browse evaluator shipments. Demo and evaluation tenant IDs depend on both the key and the pinned sandbox origin. Migration 004 leaves old tenants outside the active host so a scheduled retry cannot replay an old approval against a new sandbox.
+
+[Private brand tests](server/db/trials.ts) each get an expiring workspace, one synthetic shipment and a copy of the draft. The server checks the browser session on every read, message and timer jump. These tests share a dedicated sandbox key and request limit. The dashboard totals, saved policies and evaluator routes cannot target them. [How isolation works](docs/architecture.md#private-brand-tests).
 
 1. **Receive a failure.** The [scheduler](server/scheduler.ts) pages through reports and opens a conversation once per eligible failure. The evaluator can start from a single tracking number. Duplicate reports reuse the existing case.
 2. **Interpret the reply.** Local rules handle consent, STOP and sensitive fields. For eligible messages, [listen](server/agent/interpretation.ts) sends approved words and a summary of the last question over private MCP. The [planner](server/agent/planner.ts) checks the model’s interpretation against the customer’s explicit choices and the options they saw. The models have no database credentials or shipment tools.

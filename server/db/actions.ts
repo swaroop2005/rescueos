@@ -4,9 +4,8 @@ import { checking, transfer } from '../agent/copy'
 import { permitted } from '../agent/policy'
 import { allowedDate } from '../agent/time'
 import { TmsError } from '../tms/client'
-import { client } from '../tms/limit'
 import type { Evidence } from '../tms/types'
-import { load, manualOnly, resolveKey, type Access, type Loaded } from './case'
+import { load, manualOnly, transportFor, type Access, type Loaded } from './case'
 import { scope, type Connection } from './intake'
 import { sql } from './client'
 
@@ -21,6 +20,7 @@ async function guard(ctx: Connection, row: Loaded, job: Job, action: Action) {
    join rescue.shipments s on s.awb=c.awb and s.tenant=c.tenant
    left join rescue.brand_policies p on p.tenant=s.tenant and p.brand=s.brand
    where a.id=${job.id} and a.tenant=${row.tenant} and a.status='sending'
+    and exists(select from rescue.tenants t where t.id=c.tenant and (t.kind='demo' or t.expires_at>now()))
     and a.lease_id=${job.lease_id} and a.lease_until>now()`)
   if (!current?.permitted || !permitted(row.info.policy, action.kind))
     throw new TmsError('WITHDRAWN', 409)
@@ -122,8 +122,7 @@ export async function runOperation(
   if (!job) return ''
   try {
     const action = await ctx.vault.open<Action>(scope(row.tenant, id, op), job.payload)
-    const key = await resolveKey(ctx, row)
-    const tms = client(ctx.db, row.tenant, key, background)
+    const tms = await transportFor(ctx, row, background)
     const evidence = await tms.apply(row.awb, action, op, {
       recovering: job.attempts > 1,
       beforeSend: () => guard(ctx, row, job, action),

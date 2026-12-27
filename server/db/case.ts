@@ -4,9 +4,19 @@ import type { CaseInfo } from '../agent/copy'
 import type { State } from '../agent/engine'
 import { sql } from './client'
 import { origin } from '../tms/client'
+import { client } from '../tms/limit'
+import { trialKey, trialShipment } from '../tms/trial'
 import { scope, type Connection } from './intake'
 
+export type TrialAccess = { kind: 'trial'; viewer: string }
+
+// All trial queries use aliases t for the tenant and c for the conversation.
+// An owner session is subject to exactly the same viewer check as a guest.
+export const ownsTrial = (viewer: string) =>
+  sql`t.kind='trial' and t.expires_at>now() and c.private_to=${viewer}`
+
 export type Access =
+  | TrialAccess
   | { kind: 'eval' }
   | { kind: 'demo'; tenant: string; viewer: string; admin: boolean }
   | { kind: 'chat'; tenant: string }
@@ -27,7 +37,8 @@ export type CaseRow = {
   remark: string
   brand: string
   city: string
-  kind: 'eval' | 'demo'
+  kind: 'eval' | 'demo' | 'trial'
+  trial_shipment: string | null
   credential: string | null
   lang: State['lang']
   state: string
@@ -56,11 +67,13 @@ export async function load(ctx: Connection, id: string, access: Access): Promise
   const criteria =
     access.kind === 'eval'
       ? sql`t.kind='eval' and t.expires_at>now()`
-      : sql`t.kind='demo' and t.id=${access.tenant}`
+      : access.kind === 'trial'
+        ? ownsTrial(access.viewer)
+        : sql`t.kind='demo' and t.id=${access.tenant}`
   const row = await ctx.db
     .one<CaseRow>(sql`select c.tenant,c.id,c.awb,c.lang,c.state,c.phase,c.version,c.outcome,
   c.owner,c.private_to,c.processing,c.lease_until>now() as leased, e.reason,e.remark,s.brand,s.city,
-  s.contact,t.kind,t.credential,b.policy,o.contact is not null as suppressed,
+  s.contact,t.kind,t.credential,t.trial_shipment,b.policy,o.contact is not null as suppressed,
   ${manualOnly} as "manualOnly",
   exists(select from rescue.conversations n where n.tenant=c.tenant and n.awb=c.awb and n.opened_at>c.opened_at) as superseded
   from rescue.conversations c join rescue.tenants t on t.id=c.tenant
@@ -85,8 +98,15 @@ export async function load(ctx: Connection, id: string, access: Access): Promise
   const snapshot = await ctx.vault.open<State>(scope(row.tenant, id, 'state'), row.state)
   return { ...row, snapshot, info }
 }
-export async function resolveKey(ctx: Connection, session: Loaded) {
-  if (session.kind === 'demo') return ctx.env.DEMO_TMS_KEY
+export async function transportFor(ctx: Connection, session: Loaded, background = false) {
+  if (session.kind === 'trial') {
+    if (session.trial_shipment !== (await trialShipment(ctx, session.awb)))
+      throw new KnownError('TRIAL_UNAVAILABLE', 503)
+    return client(ctx.db, 'trial', trialKey(ctx), background)
+  }
+  if (session.kind === 'demo')
+    return client(ctx.db, session.tenant, ctx.env.DEMO_TMS_KEY, background)
   if (!session.credential) throw new KnownError('EXPIRED', 410)
-  return ctx.vault.open<string>(session.tenant, session.credential)
+  const key = await ctx.vault.open<string>(session.tenant, session.credential)
+  return client(ctx.db, session.tenant, key, background)
 }

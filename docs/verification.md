@@ -1,8 +1,28 @@
 # What was tested
 
-[Current reply checks](#version-14-reply-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51978590109) · [Deployment guide](deployment.md)
+[Brand test results](#version-15-private-brand-tests) · [Reply checks](#version-14-reply-checks) · [Agent Lab](https://rescueos.swaroopchandraponnada999.workers.dev/lab) · [Independent run](https://github.com/swaroop2005/rescueos/actions/runs/51978590109) · [Deployment guide](deployment.md)
 
 On 27 December 2026, both [judge endpoints](../README.md#judge-contract) worked with fresh sandbox keys. The [live check](../scripts/live-smoke.ts) verified a booking, an address correction, a pending prepaid request, a return and an opt-out. A deliberately lost reply still left one booking. The scheduler check, 17 public browser checks and a separate chat using the hosted model also passed.
+
+## Version 1.5 private brand tests
+
+On 27 December 2026 we ran these checks on [Brand settings](https://rescueos.swaroopchandraponnada999.workers.dev/settings) with no owner login. [Try the comparison](../README.md#test-a-brand-without-signing-in) in a guest window. Use a separate browser profile for a second guest.
+
+| Check | Result |
+|---|---|
+| Two simultaneous guests | On the same brand, guest A turned off prepaid and got a handoff. Guest B kept it on and confirmed a prepaid request. A second session could neither read the first test nor send a message or advance its clock. The desk and evaluator routes rejected the private ID. |
+| Direct courier readback | 16 live runs covered the 16 combinations of action switches across ten brands, five issues, three tones and four languages. Each run exercised one action. Nine requests were blocked with zero courier changes. Seven accepted requests left the shipment unchanged until approval, then recorded one matching event even after a repeated approval. The shared policies stayed unchanged. |
+| Small screens and errors | A 320 px phone view used Tamil as the default with English still available. Hindi was turned off. The test skipped to a 720-minute reminder and a 1,440-minute handoff, then started afresh and changed language. A lost browser response reopened the same test on retry. STOP left a verified receipt. |
+| Local checks | 945 unit tests, 44 PostgreSQL tests and 29 browser tests passed. The [policy tests](../tests/brand.test.ts) exercise all four actions for every combination. The [database tests](../tests/flow.integration.ts) include a reminder race, key rotation, recovery and expiry. All 300 supplied conversations matched the offline expectations. |
+
+The courier chooses a random brand on fixture creation. The test applies the selected rules to the private report inside RescueOS. Confirmation updates a real synthetic shipment. A test handoff never enters the shared inbox. The one-hour expiry covers RescueOS data. The external sandbox sets its own retention.
+
+To rerun the [browser checks](../tests/browser/desk.spec.ts) against a deployment, use the following commands with a seeded sandbox. They require no operator credentials.
+
+```sh
+npx playwright install chromium --only-shell
+RESCUE_URL="$RESCUE_URL" SYNTHETIC_WRITES=1 npm run e2e -- -g 'private brand test'
+```
 
 ## Version 1.4 reply checks
 

@@ -122,7 +122,18 @@ export interface Profile {
   blockedWrites?: number
   lastVerified?: string | null
 }
+export interface TrialState {
+  tone: Policy['tone']
+  remindAfter: number
+  escalateAfter: number
+  reminded: boolean
+  replied: boolean
+  handoff: 'action' | 'language' | null
+  expires: string
+  receipts: Pick<Receipt, 'kind' | 'status'>[]
+}
 export interface ChatState {
+  trial?: TrialState
   id: string
   brand: string
   awb: string

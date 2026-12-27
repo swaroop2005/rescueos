@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarClock,
   Check,
@@ -20,7 +20,7 @@ import { slots, type Lang, type Slot } from '../../shared/language'
 import { say, slotName } from '../../server/agent/copy'
 import { displayDate, normalize } from '../../server/agent/time'
 import { nativeNames } from '../format'
-import { cache, RequestError, reloadDesk, request, useChat } from '../api'
+import { cache, chatPath, RequestError, reloadDesk, request, useChat } from '../api'
 import { Button, Empty, Loading, Modal, Picker } from '../components/ui'
 import { ChatLog } from '../components/Case'
 type Part = 'slot' | 'address' | 'stop' | null
@@ -352,9 +352,25 @@ function Edit({
     </Modal>
   )
 }
-function Room({ id }: { id: string }) {
-  const data = useChat(id)
+export function Room({
+  id,
+  testPanel,
+}: {
+  id: string
+  testPanel?: (chat: ChatState, busy: boolean) => ReactNode
+}) {
+  const data = useChat(id, !!testPanel)
   const x = data.data
+  const expires = x?.trial?.expires
+  const [expired, end] = useState(false)
+  useEffect(() => {
+    if (!expires) return
+    const timeout = window.setTimeout(
+      () => end(true),
+      Math.max(0, Date.parse(expires) - Date.now()),
+    )
+    return () => window.clearTimeout(timeout)
+  }, [expires])
   const [text, draft] = useState('')
   const [view, open] = useState<Part>(null)
   const [sending, setPending] = useState<Message & { version: number }>()
@@ -369,6 +385,16 @@ function Room({ id }: { id: string }) {
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
   }, [ready, x?.messages.at(-1)?.id, sending, x?.phase])
+  if (
+    testPanel &&
+    (expired || (data.error instanceof RequestError && [403, 404, 410].includes(data.error.status)))
+  )
+    return (
+      <Empty
+        title="This private test has ended"
+        body="Close this window to start a new test with your draft."
+      />
+    )
   if (!x)
     return data.isError ? (
       <Empty
@@ -409,10 +435,10 @@ function Room({ id }: { id: string }) {
     const typed = text.trim() === value
     if (typed || value === 'STOP') draft('')
     try {
-      await request('/chat/' + id + '/messages', attempt)
+      await request(chatPath(id, !!testPanel) + '/messages', attempt)
       if (latest.current !== nonce) return
       await data.refetch()
-      void reloadDesk()
+      if (!testPanel) void reloadDesk()
     } catch (e) {
       if (latest.current !== nonce) return
       const changed = e instanceof RequestError && e.status === 409
@@ -446,148 +472,171 @@ function Room({ id }: { id: string }) {
       ? [...x.messages, sending]
       : x.messages
   return (
-    <div className="chat-app" lang={l === 'hinglish' ? 'hi-Latn' : l}>
-      <div className="customer-head">
-        <div className="merchant-avatar">
-          <img alt="" width="31" height="31" src="/mark.svg" />
-        </div>
-        <div>
-          <b>Dellivery</b>
-          <span>
-            {human
-              ? say(l, 'Support team', 'Support team', 'सहायता टीम', 'உதவி குழு')
-              : say(l, 'AI assistant', 'AI assistant', 'AI सहायक', 'AI உதவியாளர்')}{' '}
-            · {x.awb}
-          </span>
-        </div>
-        {!terminal && (
-          <Picker
-            icon={<Globe2 />}
-            className="chat-lang"
-            label="Language"
-            value={l}
-            onChange={(v) => send(nativeNames[v as Lang])}
-            options={x.languages.map((lang) => ({ value: lang, label: nativeNames[lang] }))}
-            disabled={!!sending || human}
-          />
-        )}
-      </div>
-      <div
-        ref={scroll}
-        className="customer-body"
-        role="region"
-        tabIndex={0}
-        aria-label={say(l, 'Chat history', 'Chat ke messages', 'बातचीत', 'உரையாடல்')}
-      >
-        <div className="chat-note">
-          {say(
-            l,
-            'Demo chat · Use fictional details',
-            'Demo chat · Sample data hi dein',
-            'डेमो चैट · काल्पनिक जानकारी दें',
-            'சோதனை · கற்பனை விவரங்கள் மட்டும்',
+    <>
+      <div className="chat-app" lang={l === 'hinglish' ? 'hi-Latn' : l}>
+        <div className="customer-head">
+          <div className="merchant-avatar">
+            <img alt="" width="31" height="31" src="/mark.svg" />
+          </div>
+          <div>
+            <b>Dellivery</b>
+            <span>
+              {human
+                ? say(l, 'Support team', 'Support team', 'सहायता टीम', 'உதவி குழு')
+                : say(l, 'AI assistant', 'AI assistant', 'AI सहायक', 'AI உதவியாளர்')}{' '}
+              · {x.awb}
+            </span>
+          </div>
+          {!terminal && (
+            <Picker
+              icon={<Globe2 />}
+              className="chat-lang"
+              label="Language"
+              value={l}
+              onChange={(v) => send(nativeNames[v as Lang])}
+              options={x.languages.map((lang) => ({ value: lang, label: nativeNames[lang] }))}
+              disabled={!!sending || human}
+            />
           )}
         </div>
-        <ChatLog
-          messages={visible}
-          pending={sending?.id}
-          typing={Boolean(sending) && !human && !terminal}
-          customer
-        />
-      </div>
-      {problem && x.phase !== 'opted_out' && (
-        <div className="chat-warning" role="alert">
-          {problem}
-          <button aria-label="Dismiss" onClick={() => setProblem('')}>
-            <X />
-          </button>
+        <div
+          ref={scroll}
+          className="customer-body"
+          role="region"
+          tabIndex={0}
+          aria-label={say(l, 'Chat history', 'Chat ke messages', 'बातचीत', 'உரையாடல்')}
+        >
+          <div className="chat-note">
+            {say(
+              l,
+              'Demo chat · Use fictional details',
+              'Demo chat · Sample data hi dein',
+              'डेमो चैट · काल्पनिक जानकारी दें',
+              'சோதனை · கற்பனை விவரங்கள் மட்டும்',
+            )}
+          </div>
+          <ChatLog
+            messages={visible}
+            pending={sending?.id}
+            typing={Boolean(sending) && !human && !terminal}
+            customer
+          />
         </div>
-      )}
-      {terminal ? (
-        <div className="customer-end">
-          <ShieldCheck size={17} />
-          {x.phase === 'opted_out'
-            ? say(l, 'Messages stopped', 'Messages band hain', 'संदेश बंद हैं', 'செய்திகள் நிறுத்தப்பட்டன')
-            : say(l, 'Conversation closed', 'Chat band hai', 'चैट समाप्त हुई', 'உரையாடல் முடிந்தது')}
-          {x.phase !== 'opted_out' && (
+        {problem && x.phase !== 'opted_out' && (
+          <div className="chat-warning" role="alert">
+            {problem}
+            <button aria-label="Dismiss" onClick={() => setProblem('')}>
+              <X />
+            </button>
+          </div>
+        )}
+        {terminal || (testPanel && human) ? (
+          <div className="customer-end">
+            <ShieldCheck size={17} />
+            {human && testPanel
+              ? say(
+                  l,
+                  'Test handoff · No operator notified',
+                  'Test handoff · Team ko nahi bataya',
+                  'परीक्षण पूरा · टीम को सूचना नहीं भेजी',
+                  'சோதனை முடிந்தது · குழுவுக்கு அறிவிக்கவில்லை',
+                )
+              : x.phase === 'opted_out'
+                ? say(
+                    l,
+                    'Messages stopped',
+                    'Messages band hain',
+                    'संदेश बंद हैं',
+                    'செய்திகள் நிறுத்தப்பட்டன',
+                  )
+                : say(l, 'Conversation closed', 'Chat band hai', 'चैट समाप्त हुई', 'உரையாடல் முடிந்தது')}
+            {x.phase !== 'opted_out' && (
+              <button className="stop-option" disabled={stopping} onClick={() => open('stop')}>
+                {say(l, 'Stop messages', 'Messages band karein', 'संदेश बंद करें', 'செய்திகளை நிறுத்து')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="customer-composer">
+            {human ? (
+              <div className="support-note">
+                <Headset />
+                {x.owner
+                  ? say(
+                      l,
+                      'A person is handling this chat',
+                      'Team member chat mein hai',
+                      'टीम का सदस्य चैट में है',
+                      'குழு உறுப்பினர் உரையாடலில் உள்ளார்',
+                    )
+                  : say(
+                      l,
+                      'Waiting for the delivery team',
+                      'Delivery team ka intezaar hai',
+                      'टीम का इंतज़ार है',
+                      'குழுவிற்காக காத்திருக்கிறது',
+                    )}
+              </div>
+            ) : x.phase === 'syncing' ? (
+              <div className="support-note">
+                <LoaderCircle className="spin" />
+                {say(
+                  l,
+                  'Checking with Dellivery…',
+                  'Check kar rahe hain…',
+                  'जाँच चल रही है…',
+                  'சரிபார்க்கிறோம்…',
+                )}
+              </div>
+            ) : (
+              <QuickActions chat={x} open={open} send={send} busy={Boolean(sending)} />
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                send(text)
+              }}
+            >
+              <textarea
+                rows={1}
+                maxLength={1600}
+                aria-label="Customer message"
+                placeholder={say(
+                  l,
+                  'Type a message',
+                  'Message likhein',
+                  'संदेश लिखें',
+                  'செய்தி எழுதுங்கள்',
+                )}
+                value={text}
+                onChange={(e) => draft(e.target.value)}
+                readOnly={!!sending}
+                autoComplete="off"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    send(text)
+                  }
+                }}
+              />
+              <button disabled={!text.trim() || !!sending} aria-label="Send message">
+                <SendHorizontal />
+              </button>
+            </form>
             <button className="stop-option" disabled={stopping} onClick={() => open('stop')}>
               {say(l, 'Stop messages', 'Messages band karein', 'संदेश बंद करें', 'செய்திகளை நிறுத்து')}
             </button>
-          )}
-        </div>
-      ) : (
-        <div className="customer-composer">
-          {human ? (
-            <div className="support-note">
-              <Headset />
-              {x.owner
-                ? say(
-                    l,
-                    'A person is handling this chat',
-                    'Team member chat mein hai',
-                    'टीम का सदस्य चैट में है',
-                    'குழு உறுப்பினர் உரையாடலில் உள்ளார்',
-                  )
-                : say(
-                    l,
-                    'Waiting for the delivery team',
-                    'Delivery team ka intezaar hai',
-                    'टीम का इंतज़ार है',
-                    'குழுவிற்காக காத்திருக்கிறது',
-                  )}
-            </div>
-          ) : x.phase === 'syncing' ? (
-            <div className="support-note">
-              <LoaderCircle className="spin" />
-              {say(
-                l,
-                'Checking with Dellivery…',
-                'Check kar rahe hain…',
-                'जाँच चल रही है…',
-                'சரிபார்க்கிறோம்…',
-              )}
-            </div>
-          ) : (
-            <QuickActions chat={x} open={open} send={send} busy={Boolean(sending)} />
-          )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              send(text)
-            }}
-          >
-            <textarea
-              rows={1}
-              maxLength={1600}
-              aria-label="Customer message"
-              placeholder={say(l, 'Type a message', 'Message likhein', 'संदेश लिखें', 'செய்தி எழுதுங்கள்')}
-              value={text}
-              onChange={(e) => draft(e.target.value)}
-              readOnly={!!sending}
-              autoComplete="off"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  send(text)
-                }
-              }}
-            />
-            <button disabled={!text.trim() || !!sending} aria-label="Send message">
-              <SendHorizontal />
-            </button>
-          </form>
-          <button className="stop-option" disabled={stopping} onClick={() => open('stop')}>
-            {say(l, 'Stop messages', 'Messages band karein', 'संदेश बंद करें', 'செய்திகளை நிறுத்து')}
-          </button>
-        </div>
-      )}
-      {view &&
-        (view === 'stop'
-          ? x.phase !== 'opted_out'
-          : !terminal && !human && x.phase !== 'syncing') && (
-          <Edit x={x} part={view} close={() => open(null)} send={send} key={view} />
+          </div>
         )}
-    </div>
+        {view &&
+          (view === 'stop'
+            ? x.phase !== 'opted_out'
+            : !terminal && !human && x.phase !== 'syncing') && (
+            <Edit x={x} part={view} close={() => open(null)} send={send} key={view} />
+          )}
+      </div>
+      {testPanel?.(x, !!sending)}
+    </>
   )
 }
 
